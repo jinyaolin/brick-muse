@@ -690,7 +690,7 @@ class Office:
     def _open_game(self) -> None:
         """The arcade machine's own game. It runs here on the Brick, nothing is sent to
         Muse; the game and the best score are kept, so B only puts it down."""
-        self.game = {"game": floating_2048.Game2048(self.hooks.game_load()), "backdrop": None}
+        self.game = {"game": floating_2048.Game2048(self.hooks.game_load()), "backdrop": None, "base": None, "moved_at": None}
         self._dirty_all = True
 
     def _game_key(self, name: str) -> None:
@@ -700,8 +700,10 @@ class Office:
             self.hooks.game_save(game.saved())
             self.game, self._dirty_all, self._last_signature = None, True, None
         elif name in ("up", "down", "left", "right"):
-            if game.slide(name) and game.status != "playing":
-                self.hooks.game_save(game.saved())      # the end of a game: the best score is safe
+            if game.slide(name):                        # a move made while the last one is still sliding cuts it short
+                self.game["moved_at"] = self.clock
+                if game.status != "playing":
+                    self.hooks.game_save(game.saved())  # the end of a game: the best score is safe
         elif name == "A" and status == "won":
             game.kept_going = True
         elif name == "A" and status == "over":
@@ -1493,15 +1495,18 @@ class Office:
                 self.game = view
                 view["backdrop"] = floating_2048.backdrop(self.frame)
                 self._dirty_all = True
+            since = None if view["moved_at"] is None else self.clock - view["moved_at"]
+            if since is not None and since >= floating_2048.MOVE_S:
+                since = view["moved_at"] = None         # the move has been shown: one last frame, at rest
             signature = ("full", "game") + view["game"].signature()
-            if signature == self._last_signature and not self._dirty_all:
+            if since is None and signature == self._last_signature and not self._dirty_all:
                 return []
-            self._last_signature, self._dirty_all = signature, False
-            self.frame.paste(view["backdrop"], (0, 0))
-            floating_2048.draw(self.frame, view["game"], self.font)
-            return [(0, 0, W, H)]
+            if self._dirty_all:
+                view["base"] = None                     # the whole screen again, not just the board
+            self._last_signature, self._dirty_all = (signature if since is None else ("full", "game", "moving")), False
+            return floating_2048.draw(self.frame, view["game"], self.font, view, since)
         if self.game:
-            self.game["backdrop"] = None                # something else is on the screen: the room is drawn again
+            self.game["backdrop"] = self.game["base"] = None               # something else is on the screen: the room is drawn again
         if self.full and self.pages:
             signature = ("full", self.speaker, self.page, len(self.pages))
             if signature == self._last_signature and not self._dirty_all:

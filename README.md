@@ -202,7 +202,7 @@ volume.
 
 **Arcade cabinet and sofa.** The arcade has **2048** in a window over the
 office: it runs on the Brick itself, so it answers at once. D-pad or stick to
-slide, X to start over, B to put it down; the board and your best score are
+slide — the tiles glide and merge — X to start over, B to put it down; the board and your best score are
 kept for next time. The other entries are quiz games your Muse runs on the
 Brick's screen. The sofa is for small talk.
 
