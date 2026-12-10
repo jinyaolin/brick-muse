@@ -1,0 +1,15 @@
+{
+  "description": "Put the owner's original version of the Brick's Muse software back (the one they last deployed from their Mac), replacing whatever is installed and your working copy (which is kept aside in proposals/). Use it when the Brick's Muse software is broken and a self-update cannot fix it, or when the owner asks. Returns at once; call brick.self_update_status about a minute later.",
+  "optional": {
+    "reason": {
+      "type": "string",
+      "description": "Why, for the owner to read."
+    }
+  },
+  "timeout_ms": 20000,
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "restore_original"
+  ]
+}

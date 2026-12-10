@@ -1,0 +1,25 @@
+{
+  "description": "Ask the Brick's owner a multiple-choice question on the Muse screen and wait for the answer. They choose with the d-pad and the A button. Returns the chosen option, or answered=false with reason timeout or dismissed.",
+  "required": {
+    "question": {
+      "type": "string",
+      "description": "The question, one or two short sentences."
+    },
+    "options": {
+      "type": "array",
+      "description": "2 to 6 short answer choices, as strings."
+    }
+  },
+  "optional": {
+    "timeout_s": {
+      "type": "number",
+      "description": "How long to wait for an answer, 5 to 280 seconds. Default 120."
+    }
+  },
+  "timeout_ms": 290000,
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "ask"
+  ]
+}

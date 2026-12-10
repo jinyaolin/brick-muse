@@ -1,0 +1,20 @@
+{
+  "cases": [
+    {
+      "params": {
+        "go": "nowhere"
+      },
+      "ok": false
+    },
+    {
+      "params": {},
+      "ok": false
+    },
+    {
+      "params": {
+        "emote": "toolong"
+      },
+      "ok": false
+    }
+  ]
+}

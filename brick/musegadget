@@ -1,0 +1,5 @@
+#!/bin/sh
+# musegadget with the Brick's environment: `musegadget info`, `musegadget pair` ...
+. /mnt/UDISK/brick-muse/env.sh
+mkdir -p /tmp/musegadget
+exec /mnt/UDISK/brick-muse/python/bin/python3 -m musegadget "$@"

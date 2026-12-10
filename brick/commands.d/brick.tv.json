@@ -1,0 +1,23 @@
+{
+  "description": "The TV in the Brick's office: YouTube on the Brick's screen. search lists videos for a query on the Brick's screen for the owner to pick from (and returns them); play starts one full screen (a YouTube link or id, or words: the first match plays); stop ends it; status says what is on. Playing needs the Muse screen open. The owner controls a playing video with the buttons.",
+  "optional": {
+    "action": {
+      "type": "string",
+      "description": "search, play, stop or status (default status)."
+    },
+    "query": {
+      "type": "string",
+      "description": "For search: what to look for, as you would type it into YouTube."
+    },
+    "video": {
+      "type": "string",
+      "description": "For play: a YouTube link or 11-character id, or search words."
+    }
+  },
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "tv"
+  ],
+  "timeout_ms": 90000
+}

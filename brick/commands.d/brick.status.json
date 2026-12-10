@@ -1,0 +1,9 @@
+{
+  "description": "The TrimUI Brick's state: battery percent and charging, CPU temperature, uptime, whether the Muse screen is open right now, and how many messages are unread. While the Muse screen is open it also has `office`: where your character stands and what she faces (`at`), who is moving her (`moved_by`: owner, you, or herself on an idle stroll), what the screen is showing (room, message, menu, picture, reading, call) and how long the owner has pressed nothing. Messages the owner sends from the office end with a note in brackets saying where your character stood.",
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "status"
+  ],
+  "timeout_ms": 15000
+}

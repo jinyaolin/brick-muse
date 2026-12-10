@@ -1,0 +1,31 @@
+# Files Muse may not put into service on its own. A self-update that touches
+# any of them is not installed: it is kept in proposals/ for the owner to
+# review and deploy from their Mac (see SELF_UPDATE.md).
+# One glob per line, relative to the software's top directory (src/).
+#
+# The update gate itself:
+self_update.sh
+install.sh
+selftest.py
+protected_paths.txt
+SELF_UPDATE.md
+commands.d/brick.self_update.json
+commands.d/brick.self_update_status.json
+commands.d/brick.restore_original.json
+selftests/brick.self_update*.json
+selftests/brick.restore_original.json
+# What brings the Brick back after a bad change:
+guard.sh
+service.sh
+boot.sh
+# The kernel-panic workaround (and the stay-awake loop that applies it):
+tune.sh
+stayon.sh
+# What the connection to Muse and pairing rest on:
+env.sh
+musegadget
+sitecustomize.py
+ble_server.py
+bt_up.sh
+pair.sh
+set_token.sh

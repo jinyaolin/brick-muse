@@ -1,0 +1,60 @@
+{
+  "cases": [
+    {
+      "params": {
+        "action": "dance"
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "action": "sync",
+        "items": "x"
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "action": "sync",
+        "items": [
+          {
+            "title": "no key"
+          }
+        ]
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "action": "show",
+        "keys": [
+          "no-such-key-xyz"
+        ]
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "action": "list"
+      },
+      "ok": true
+    },
+    {
+      "params": {
+        "action": "note",
+        "project": "x",
+        "name": "evil.sh",
+        "text": "a"
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "action": "project",
+        "project": "",
+        "items": []
+      },
+      "ok": false
+    }
+  ]
+}

@@ -1,0 +1,16 @@
+{
+  "cases": [
+    {
+      "params": {
+        "color": "not-a-colour"
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "effect": "nonsense"
+      },
+      "ok": false
+    }
+  ]
+}

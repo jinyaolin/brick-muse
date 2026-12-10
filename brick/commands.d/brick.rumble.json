@@ -1,0 +1,15 @@
+{
+  "description": "Buzz the Brick's rumble motor briefly.",
+  "optional": {
+    "ms": {
+      "type": "number",
+      "description": "How long, 20 to 2000 ms. Default 200."
+    }
+  },
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "rumble"
+  ],
+  "timeout_ms": 15000
+}

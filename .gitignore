@@ -1,0 +1,5 @@
+upstream/
+build/
+__pycache__/
+*.pyc
+brick.pulled/

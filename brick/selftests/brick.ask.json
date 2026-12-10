@@ -1,0 +1,22 @@
+{
+  "cases": [
+    {
+      "params": {
+        "question": "selftest",
+        "options": [
+          "only one"
+        ]
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "options": [
+          "a",
+          "b"
+        ]
+      },
+      "ok": false
+    }
+  ]
+}

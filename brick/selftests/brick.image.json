@@ -1,0 +1,10 @@
+{
+  "cases": [
+    {
+      "params": {
+        "path": "/nonexistent/selftest.png"
+      },
+      "ok": false
+    }
+  ]
+}

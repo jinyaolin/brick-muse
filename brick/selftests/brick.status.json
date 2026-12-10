@@ -1,0 +1,13 @@
+{
+  "cases": [
+    {
+      "params": {},
+      "ok": true,
+      "has": [
+        "battery",
+        "muse_screen_open",
+        "voice_call"
+      ]
+    }
+  ]
+}

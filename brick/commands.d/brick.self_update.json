@@ -1,0 +1,15 @@
+{
+  "description": "Put your edits to the TrimUI Brick's own Muse software into service. The software's working copy is /mnt/UDISK/brick-muse/src on the Brick; read SELF_UPDATE.md there first. This checks the files, installs them, restarts the Brick's Muse services (your connection drops for about 20 seconds), runs every command's self-test, and puts the previous version back if the new one does not come up. It returns at once; call brick.self_update_status about a minute and a half later for the outcome.",
+  "required": {
+    "message": {
+      "type": "string",
+      "description": "What you changed and why, in the owner's language: one summary line, then details. The owner reads this."
+    }
+  },
+  "timeout_ms": 20000,
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "self_update"
+  ]
+}

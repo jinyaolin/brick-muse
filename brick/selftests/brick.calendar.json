@@ -1,0 +1,35 @@
+{
+  "cases": [
+    {
+      "params": {
+        "action": "dance"
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "action": "sync",
+        "events": "x"
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "action": "sync",
+        "events": [
+          {
+            "title": "t",
+            "start": "tomorrow"
+          }
+        ]
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "action": "list"
+      },
+      "ok": true
+    }
+  ]
+}

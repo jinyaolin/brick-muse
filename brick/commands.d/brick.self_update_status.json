@@ -1,0 +1,9 @@
+{
+  "description": "The outcome of the last brick.self_update or brick.restore_original on the TrimUI Brick: result (ok, failed, proposed, restored), detail, the files changed, and the end of the log.",
+  "timeout_ms": 15000,
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "self_update_status"
+  ]
+}

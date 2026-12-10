@@ -1,0 +1,33 @@
+{
+  "description": "Put a task on the desk of the Brick's office, for a task the owner dictated or asked for from the phone. The Brick then sends you that task as a separate message to carry out; do not start it in the same turn.",
+  "required": {
+    "title": {
+      "type": "string",
+      "description": "A short title, at most 12 characters, in the owner's language."
+    },
+    "body": {
+      "type": "string",
+      "description": "The full task in plain text."
+    }
+  },
+  "optional": {
+    "project": {
+      "type": "string",
+      "description": "Only when the task changes an existing project: that project's folder name in your_files."
+    },
+    "start": {
+      "type": "boolean",
+      "description": "false to only file it, leaving the owner to start it at the desk. Default true."
+    },
+    "new": {
+      "type": "boolean",
+      "description": "true to open it although a project or task on the same subject exists. Only when the owner clearly wants a separate new one."
+    }
+  },
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "doc_add"
+  ],
+  "timeout_ms": 15000
+}

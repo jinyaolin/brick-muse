@@ -1,0 +1,19 @@
+{
+  "description": "The blackboard in the Brick's office shows the owner's goals in Muse (and the work you are tracking for them). sync replaces what is written on it with the list you give; list returns what is on it. Send sync after you add, change or complete a goal.",
+  "optional": {
+    "action": {
+      "type": "string",
+      "description": "sync or list (default list)."
+    },
+    "items": {
+      "type": "array",
+      "description": "For sync: the whole list, objects {id, title, kind, status, state, detail, parent}. kind: goal (a goal in the Muse app) or tracking (work you track). status: active or completed. state: one line on where it stands. detail: two or three sentences. parent: the parent goal's id, for a sub-goal."
+    }
+  },
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "board"
+  ],
+  "timeout_ms": 15000
+}

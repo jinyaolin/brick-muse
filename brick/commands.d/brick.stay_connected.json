@@ -1,0 +1,15 @@
+{
+  "description": "Whether the TrimUI Brick stays awake and on Wi-Fi after its screen turns off, so you can still reach it. Without mode it reports the current setting. always (default): stay reachable, at the cost of battery; charging: only while USB power is connected; off: sleep as stock, unreachable until the owner wakes it. Change it only when the owner asks.",
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "stay_connected"
+  ],
+  "optional": {
+    "mode": {
+      "type": "string",
+      "description": "always, charging or off. Leave out to only read the setting."
+    }
+  },
+  "timeout_ms": 15000
+}

@@ -1,0 +1,25 @@
+{
+  "description": "Show a picture on the Brick's Muse screen. The file must already be on the Brick (JPEG or PNG; write it with file.write first).",
+  "required": {
+    "path": {
+      "type": "string",
+      "description": "Absolute path of the picture file on the Brick."
+    }
+  },
+  "optional": {
+    "caption": {
+      "type": "string",
+      "description": "Text shown under the picture."
+    },
+    "notify": {
+      "type": "boolean",
+      "description": "false to skip the blink and buzz when the screen is closed. Default true."
+    }
+  },
+  "timeout_ms": 20000,
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "image"
+  ]
+}

@@ -1,0 +1,39 @@
+{
+  "description": "The filing cabinet in the Brick's office is a catalogue of the files you keep for the owner (your project folders in your_files, your spaces, the Google files you made). sync replaces the whole catalogue; project replaces one project's drawer; note keeps a copy of a project's quest.md, research.md, log.md or summary.md on the Brick as plain text, for the owner to read there (use this, not file.write); show lists some files on the Brick's screen; list returns the catalogue.",
+  "optional": {
+    "action": {
+      "type": "string",
+      "description": "sync, project, note, show or list (default list)."
+    },
+    "items": {
+      "type": "array",
+      "description": "For sync (the whole catalogue) and project (one project's files): a list of objects {key, title, kind, summary, url}. List each project's quest.md, research.md, log.md, summary.md and every file in its Result/. key: the real path on your side (workspace/your_files/<project>/...), a space's path, or a Google id for something that exists only in Google; the Brick takes each drawer's name from the folder in that path. title: at most 12 characters. kind: doc, sheet, slide, space, note (for .md) or link. summary: plain text, up to 600 characters for summary.md, two or three sentences otherwise. url: only for something a phone's browser can open; a file that also has a Google version is one item, with the Google link as its url."
+    },
+    "keys": {
+      "type": "array",
+      "description": "For show: the keys of the files to list, the best match first (at most 8)."
+    },
+    "project": {
+      "type": "string",
+      "description": "For project and note: the project's folder name in your_files."
+    },
+    "name": {
+      "type": "string",
+      "description": "For note: quest.md, research.md, log.md or summary.md."
+    },
+    "text": {
+      "type": "string",
+      "description": "For note: the note's whole text, plain UTF-8, up to 20000 characters. No base64, no chunks."
+    },
+    "append": {
+      "type": "boolean",
+      "description": "For note: true adds text to what was sent before (only for a note longer than one call)."
+    }
+  },
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "cabinet"
+  ],
+  "timeout_ms": 20000
+}

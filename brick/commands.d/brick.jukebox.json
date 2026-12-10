@@ -1,0 +1,27 @@
+{
+  "description": "The jukebox in the Brick's office, playing on the Brick's own speaker: chosen songs from YouTube (sound only), or one of SomaFM's internet radio channels by mood or genre. songs lists what a YouTube search finds on the Brick for the owner to pick from; song plays the first match at once and the rest of the search after it. It keeps playing with the Muse screen closed and pauses itself during a voice call.",
+  "optional": {
+    "action": {
+      "type": "string",
+      "description": "songs, song, play (a radio channel), stop, list (the radio channels) or status (default status)."
+    },
+    "query": {
+      "type": "string",
+      "description": "For songs and song: words to search YouTube for (a song, an artist, a mood)."
+    },
+    "channel": {
+      "type": "string",
+      "description": "For play: a channel id from list (e.g. groovesalad), or a word from its title or genre (e.g. jazz)."
+    },
+    "volume": {
+      "type": "integer",
+      "description": "The jukebox's own loudness, 0 to 100 (default 60). Can be given alone or with play."
+    }
+  },
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "jukebox"
+  ],
+  "timeout_ms": 30000
+}

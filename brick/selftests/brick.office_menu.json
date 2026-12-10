@@ -1,0 +1,19 @@
+{
+  "cases": [
+    {
+      "params": {
+        "station": "nowhere",
+        "label": "x",
+        "prompt": "y"
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "station": "desk",
+        "label": ""
+      },
+      "ok": false
+    }
+  ]
+}

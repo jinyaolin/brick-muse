@@ -1,0 +1,9 @@
+{
+"package":"tw.brick.muse",
+"label":"Muse",
+"label.ch.lang":"Muse",
+"icontop":"",
+"icon":"icon.png",
+"launch":"launch.sh",
+"description":"Muse on the Brick"
+}

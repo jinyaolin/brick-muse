@@ -1,0 +1,9 @@
+{
+  "description": "Capture what is on the Brick's display right now (the Muse screen, the menu or a game) to a PNG file and return its path. Read the file with file.read.",
+  "timeout_ms": 25000,
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "screenshot"
+  ]
+}

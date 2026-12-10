@@ -1,0 +1,19 @@
+{
+  "description": "The wall calendar in the Brick's office draws the owner's events by month, week and day. sync replaces the events it has with the list you give (the Brick asks you for it); list returns them. After you add or change an event for the owner, the Brick asks for a fresh list itself.",
+  "optional": {
+    "action": {
+      "type": "string",
+      "description": "sync or list (default list)."
+    },
+    "events": {
+      "type": "array",
+      "description": "For sync: every event in the range asked for, objects {title, start, end, all_day, location}. start and end: the owner's local time as YYYY-MM-DDTHH:MM, no time zone. all_day: true for a whole-day event. Each occurrence of a repeating event is its own item."
+    }
+  },
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "calendar"
+  ],
+  "timeout_ms": 15000
+}

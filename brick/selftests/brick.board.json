@@ -1,0 +1,34 @@
+{
+  "cases": [
+    {
+      "params": {
+        "action": "dance"
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "action": "sync",
+        "items": "x"
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "action": "sync",
+        "items": [
+          {
+            "title": "no id"
+          }
+        ]
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "action": "list"
+      },
+      "ok": true
+    }
+  ]
+}

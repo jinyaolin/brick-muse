@@ -1,0 +1,25 @@
+{
+  "description": "Show a short text message on the Brick's Muse screen (plain text, in the owner's language). If the Muse screen is closed the message is kept and the Brick blinks and buzzes once.",
+  "required": {
+    "text": {
+      "type": "string",
+      "description": "The message. Plain text, ideally under 200 characters."
+    }
+  },
+  "optional": {
+    "title": {
+      "type": "string",
+      "description": "A short heading shown above the text."
+    },
+    "notify": {
+      "type": "boolean",
+      "description": "false to skip the blink and buzz when the screen is closed. Default true."
+    }
+  },
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "show"
+  ],
+  "timeout_ms": 15000
+}

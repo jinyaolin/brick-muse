@@ -1,0 +1,9 @@
+{
+  "description": "List the task folders in the Brick's filing cabinet: id, title, body, status (todo, working, done, failed), result, outputs and the folder's directory on the Brick. filed is true for the ones in the cabinet; the others are tasks still on the desk.",
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "doc_list"
+  ],
+  "timeout_ms": 15000
+}

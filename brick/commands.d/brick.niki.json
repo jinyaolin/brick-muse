@@ -1,0 +1,19 @@
+{
+  "description": "Move your character in the Brick's office, yourself: walk her to a piece of furniture and/or show a one- or two-character emote over her head. Use it to act out what you are doing (to the mailbox before reading mail, to the calendar for the schedule, to the desk or cabinet for tasks, to the arcade or sofa for fun). Only seen while the Muse screen is open.",
+  "optional": {
+    "go": {
+      "type": "string",
+      "description": "mailbox, calendar, blackboard, config (the old computer), desk, cabinet, arcade, jukebox, tv or sofa."
+    },
+    "emote": {
+      "type": "string",
+      "description": "One or two characters shown in a bubble for a few seconds, e.g. !, ?, ♪, …, z."
+    }
+  },
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "niki"
+  ],
+  "timeout_ms": 15000
+}

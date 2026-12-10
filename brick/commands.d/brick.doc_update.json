@@ -1,0 +1,41 @@
+{
+  "description": "Report on a task folder you carried out: its status, a short result, and what you made. The owner sees it in the office (links become QR codes to open on the phone) and is told when it is done or failed.",
+  "required": {
+    "id": {
+      "type": "integer",
+      "description": "The folder's number."
+    }
+  },
+  "optional": {
+    "title": {
+      "type": "string",
+      "description": "A new name for the task, at most 12 characters: what is being done to it now, when the owner has asked for something else than its first name says."
+    },
+    "status": {
+      "type": "string",
+      "description": "done, failed, working or todo."
+    },
+    "result": {
+      "type": "string",
+      "description": "The gist of the project's summary.md in plain text (the owner reads it on the Brick); or why it failed."
+    },
+    "project": {
+      "type": "string",
+      "description": "The task's project folder name in your_files."
+    },
+    "outputs": {
+      "type": "array",
+      "description": "Only things a phone's browser can open: a list of objects {title, url, kind}; kind is gdoc, gsheet, gslide or link. Replaces the earlier list."
+    },
+    "filed": {
+      "type": "boolean",
+      "description": "true files a finished folder from the desk into the cabinet; false takes it back to the desk. Only when the owner asks."
+    }
+  },
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "doc_update"
+  ],
+  "timeout_ms": 15000
+}

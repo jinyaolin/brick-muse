@@ -1,0 +1,29 @@
+{
+  "cases": [
+    {
+      "params": {
+        "id": 999999,
+        "status": "done"
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "status": "done"
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "id": 999999,
+        "outputs": [
+          {
+            "title": "x",
+            "url": "ftp://x"
+          }
+        ]
+      },
+      "ok": false
+    }
+  ]
+}

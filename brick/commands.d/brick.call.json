@@ -1,0 +1,9 @@
+{
+  "description": "Start a realtime voice call with the owner on the TrimUI Brick's speaker and microphone. The Brick buzzes if its Muse screen is closed. Half duplex: the owner cannot interrupt while you speak. Returns started=false if a call is already running.",
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "call"
+  ],
+  "timeout_ms": 20000
+}

@@ -1,0 +1,9 @@
+{
+  "description": "Remove all messages from the Brick's Muse screen.",
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "clear"
+  ],
+  "timeout_ms": 15000
+}

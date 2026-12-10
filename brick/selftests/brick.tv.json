@@ -1,0 +1,23 @@
+{
+  "cases": [
+    {
+      "params": {
+        "action": "dance"
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "action": "search",
+        "query": ""
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "action": "status"
+      },
+      "ok": true
+    }
+  ]
+}

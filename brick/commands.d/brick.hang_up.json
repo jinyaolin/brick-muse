@@ -1,0 +1,9 @@
+{
+  "description": "End the voice call running on the TrimUI Brick.",
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "hang_up"
+  ],
+  "timeout_ms": 20000
+}

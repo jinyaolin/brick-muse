@@ -1,0 +1,31 @@
+{
+  "description": "Light the Brick's RGB LEDs with an effect, to get attention or signal something.",
+  "optional": {
+    "color": {
+      "type": "string",
+      "description": "RRGGBB hex colour. Default 78AAFF."
+    },
+    "effect": {
+      "type": "string",
+      "description": "One of blink, blink2, blink3, breath, sniff, linear, static, off. Default blink."
+    },
+    "cycles": {
+      "type": "number",
+      "description": "How many times the effect repeats; -1 repeats until changed, 0 stops. Default 3."
+    },
+    "duration_ms": {
+      "type": "number",
+      "description": "Length of one cycle, 50 to 10000 ms. Default 600."
+    },
+    "zone": {
+      "type": "string",
+      "description": "all (default), m (the top bar), lr (both joystick rings), l, r, f1 or f2."
+    }
+  },
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "led"
+  ],
+  "timeout_ms": 15000
+}

@@ -1,0 +1,17 @@
+{
+  "cases": [
+    {
+      "params": {},
+      "ok": true,
+      "has": [
+        "mode"
+      ]
+    },
+    {
+      "params": {
+        "mode": "nonsense"
+      },
+      "ok": false
+    }
+  ]
+}

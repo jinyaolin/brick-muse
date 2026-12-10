@@ -1,0 +1,36 @@
+{
+  "cases": [
+    {
+      "params": {
+        "action": "play",
+        "channel": "no-such-channel-xyz"
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "action": "dance"
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "action": "status"
+      },
+      "ok": true
+    },
+    {
+      "params": {
+        "volume": 500
+      },
+      "ok": false
+    },
+    {
+      "params": {
+        "action": "songs",
+        "query": ""
+      },
+      "ok": false
+    }
+  ]
+}
