@@ -33,6 +33,9 @@ note() { echo "$(date '+%F %T') stayon: $*" >>"$LOG"; }
 last=""
 down=0
 ticks=0
+sick=0          # checks in a row that found Wi-Fi up but not working
+mends=0
+sick_since=0
 
 # Starting Wi-Fi is when the Brick Pro's kernel is most likely to panic (see
 # tune.sh), so the stick polling is paused for those few seconds: trimui_inputd
@@ -49,6 +52,37 @@ start_wifi() {
         n=$((n + 1)); sleep 1
     done
     killall -CONT trimui_inputd 2>/dev/null
+}
+# Wi-Fi can be "up" and still useless: not joined to the access point, no address,
+# no route, no name server, or a gateway that no longer answers. One word for it.
+net_state() {
+    iw dev wlan0 link 2>/dev/null | grep -q "Connected to" || { echo unassociated; return; }
+    ifconfig wlan0 2>/dev/null | grep -q "inet addr" || { echo no-address; return; }
+    gateway=$(ip route 2>/dev/null | sed -n 's/^default via \([0-9.]*\).*/\1/p' | head -n 1)
+    [ -n "$gateway" ] || { echo no-route; return; }
+    grep -q "^nameserver" /etc/resolv.conf 2>/dev/null || { echo no-dns; return; }
+    ping -c 1 -W 2 "$gateway" >/dev/null 2>&1 || ping -c 1 -W 3 "$gateway" >/dev/null 2>&1 || { echo gateway-silent; return; }
+    echo ok
+}
+# Mend it, gently first: ask wpa_supplicant to join again, ask for an address
+# again. Only when that has not helped three times is Wi-Fi started afresh.
+mend_wifi() {
+    state=$1 attempt=$2
+    # (afresh at the fourth try, then every tenth: starting Wi-Fi is the risky moment, see tune.sh)
+    if [ "$attempt" -ge 4 ] && [ $(((attempt - 4) % 10)) = 0 ]; then
+        note "Wi-Fi still not working ($state): starting it afresh"
+        killall udhcpc wpa_supplicant 2>/dev/null
+        ifconfig wlan0 down; sleep 1
+        start_wifi
+        return
+    fi
+    case "$state" in
+        unassociated|gateway-silent)
+            rfkill unblock wifi 2>/dev/null
+            wpa_cli -i wlan0 -p /etc/wifi/sockets reassociate >/dev/null 2>&1 ;;
+    esac
+    killall udhcpc 2>/dev/null
+    udhcpc -i wlan0 >/dev/null 2>&1 &
 }
 # Whatever ends this script, the sticks and buttons must not stay frozen.
 trap 'killall -CONT trimui_inputd 2>/dev/null; exit 0' TERM INT
@@ -108,6 +142,25 @@ while :; do
                 note "Wi-Fi was taken down (screen off: $screen_off, backlight '$light'); bringing it back"
                 start_wifi
                 down=0
+            fi
+        elif grep -q '"wifi":[[:space:]]*1' /mnt/UDISK/system.json 2>/dev/null; then
+            down=0
+            # Up, but does it work? Looked at every 15 s; mended after 30 s of not
+            # working, then once a minute, and every step is written to the log.
+            if [ $((ticks % 3)) = 0 ]; then
+                state=$(net_state)
+                if [ "$state" = ok ]; then
+                    [ "$mends" -gt 0 ] && note "Wi-Fi works again after $(($(date +%s) - sick_since)) s ($mends tries)"
+                    sick=0; mends=0
+                else
+                    [ "$sick" = 0 ] && sick_since=$(date +%s)
+                    sick=$((sick + 1))
+                    if [ "$sick" = 2 ] || { [ "$sick" -gt 2 ] && [ $(((sick - 2) % 4)) = 0 ]; }; then
+                        mends=$((mends + 1))
+                        note "Wi-Fi is up but not working: $state (screen off: $screen_off, usb: $usb, battery: $battery %, $(wpa_cli -i wlan0 -p /etc/wifi/sockets status 2>/dev/null | grep wpa_state)); mending, try $mends"
+                        mend_wifi "$state" "$mends"
+                    fi
+                fi
             fi
         else
             down=0
