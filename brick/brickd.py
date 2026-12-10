@@ -60,7 +60,7 @@ PAIRING_FILE = STATE / "pairing.json"
 # Brick itself (its identity, the pairing, the SDK token) stays in state/.
 PERSONAL = ("inbox.json", "quick_replies.json", "documents.json", "projects", "folders", "jukebox.json", "tv.json",
             "settings.json", "cabinet.json", "board.json", "calendar.json", "mail_report.json", "quick_chat",
-            "office_menus.json")
+            "office_menus.json", "game_2048.json")
 
 
 def account_key(machine_id: str) -> str:
@@ -2584,6 +2584,20 @@ class Hooks:
     def paired(self) -> bool:
         return PAIRING_FILE.exists()
 
+    def game_load(self) -> dict:
+        try:
+            saved = json.loads((STATE / "game_2048.json").read_text(encoding="utf-8"))
+            return saved if isinstance(saved, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def game_save(self, saved: dict) -> None:
+        try:
+            STATE.mkdir(parents=True, exist_ok=True)
+            (STATE / "game_2048.json").write_text(json.dumps(saved), encoding="utf-8")
+        except OSError as exc:
+            log(f"2048: could not keep the game: {exc}")
+
     def link_summary(self) -> str:
         return link_summary()
 
@@ -3250,13 +3264,18 @@ class Screen:
                 step = None
                 if code == ABS_HAT0X:
                     self.hat = (value, self.hat[1])
-                    if value and office and getattr(office, "calendar", None):
+                    if value and office and (getattr(office, "calendar", None) or getattr(office, "game", None)):
                         office.button("left" if value < 0 else "right", True)
                 elif code == ABS_HAT0Y:
                     self.hat = (self.hat[0], value)
                     step = "up" if value < 0 else "down" if value > 0 else None
                 elif code == 0:
                     self.stick = (value, self.stick[1])
+                    zone = -1 if value < -20000 else 1 if value > 20000 else 0
+                    if zone != getattr(self, "stick_zone_x", 0):
+                        self.stick_zone_x = zone
+                        if zone and office and getattr(office, "game", None):
+                            office.button("left" if zone < 0 else "right", True)
                 elif code == 1:
                     self.stick = (self.stick[0], value)
                     zone = -1 if value < -20000 else 1 if value > 20000 else 0

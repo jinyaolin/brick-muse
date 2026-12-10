@@ -30,6 +30,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageOps
 
 from i18n import T
+import floating_2048
 
 W, H = 1024, 768
 TILE = 64
@@ -99,6 +100,7 @@ DEFAULT_OFFICE = {
         {"id": "cabinet", "name": "檔案櫃", "kind": "cabinet", "tiles": [[9, 1]], "menu": [
             {"label": "打開檔案櫃", "action": "cabinet"}]},
         {"id": "arcade", "name": "遊戲機", "kind": "arcade", "tiles": [[4, 4]], "menu": [
+            {"label": "2048", "action": "game_2048"},
             {"label": "知識問答", "prompt": "跟我玩知識問答。用 brick.ask 指令在我的 Brick 上一題一題出五題四選一的題目,"
              "每題等我回答後再出下一題,最後用 brick.show 告訴我答對幾題並簡短講評。"},
             {"label": "二十個問題", "prompt": "跟我玩二十個問題:我心裡已經想好一樣東西,你用 brick.ask 指令在我的 Brick 上"
@@ -200,6 +202,7 @@ class Office:
         self.lines: list = []           # the current message, wrapped
         self.full = False               # the text fills the screen (X while reading)
         self.calendar = None            # {"view": month|week|day, "day": date, "top": first event shown}: the wall calendar, open
+        self.game = None                # {"game": Game2048, "backdrop": the darkened room or None}: 2048, open in its window
         self.pairing = False            # the pairing screen is open (what it shows is the daemon's: hooks.pairing_view)
         self.menu = None                # {"title", "options", "index", "done"}
         self.image = None               # a picture shown over the room
@@ -278,7 +281,7 @@ class Office:
             self.route = []
         if name == "B":
             self.b_held_since = (self.clock if down and not (self.menu or self.pages or self.image or self.calendar
-                                                             or self.pairing) else None)
+                                                             or self.pairing or self.game) else None)
         if not down:
             return
         if self.pairing and not self.menu and not self.pages:
@@ -286,6 +289,9 @@ class Office:
             return
         if self.calendar and not self.menu and not self.pages and self.hooks.current_ask() is None:
             self._calendar_key(name)
+            return
+        if self.game and not self.menu and not self.pages and self.hooks.current_ask() is None:
+            self._game_key(name)
             return
         ask = self.hooks.current_ask()
         if ask is not None:
@@ -405,6 +411,8 @@ class Office:
                     self.say("Niki", "好,我來整理信箱。分好類會先問你要不要套用標籤。")
             elif item.get("action") == "mail_report":
                 self.say("Niki", self.hooks.mail_report() or "還沒有整理過。選「整理郵件」我就開始。")
+            elif item.get("action") == "game_2048":
+                self._open_game()
             elif item.get("action") == "calendar_view":
                 self._open_calendar()
             elif item.get("action") == "calendar_add":
@@ -676,6 +684,36 @@ class Office:
 
         self.open_menu("Niki 說的語言", [("● " if code == now["language"] else "  ") + now["languages"][code]
                                      for code in codes] + ["返回"], chosen)
+
+    # -- 2048, in a window over the room ------------------------------------------
+
+    def _open_game(self) -> None:
+        """The arcade machine's own game. It runs here on the Brick, nothing is sent to
+        Muse; the game and the best score are kept, so B only puts it down."""
+        self.game = {"game": floating_2048.Game2048(self.hooks.game_load()), "backdrop": None}
+        self._dirty_all = True
+
+    def _game_key(self, name: str) -> None:
+        game = self.game["game"]
+        status = game.status
+        if name == "B":
+            self.hooks.game_save(game.saved())
+            self.game, self._dirty_all, self._last_signature = None, True, None
+        elif name in ("up", "down", "left", "right"):
+            if game.slide(name) and game.status != "playing":
+                self.hooks.game_save(game.saved())      # the end of a game: the best score is safe
+        elif name == "A" and status == "won":
+            game.kept_going = True
+        elif name == "A" and status == "over":
+            game.new_game()
+        elif name == "X" and status == "won":
+            game.new_game()
+        elif name == "X" and status == "playing":
+            def chosen(index) -> None:
+                if index == 0:
+                    game.new_game()
+
+            self.open_menu("重新開始?", ["重新開始", "繼續玩"], chosen)
 
     # -- The wall calendar ------------------------------------------------------
 
@@ -1215,7 +1253,7 @@ class Office:
         showing = ("call" if call != "idle" else "question" if self.hooks.current_ask()
                    else f"menu: {self.menu['title']}" if self.menu else "picture" if self.image is not None
                    else "reading (full screen)" if self.pages and self.full
-                   else "message" if self.pages else "room")
+                   else "message" if self.pages else "playing 2048 (a window over the room)" if self.game else "room")
         idle = self.clock - self.last_input
         return {"niki": {"x": self.x, "y": self.y, "facing": self.facing, "at": at, "at_name": at_name,
                          "moved_by": ("you" if self.route and self.sent_by_muse
@@ -1390,7 +1428,7 @@ class Office:
                 self._read_since = None
                 self._next_entry()              # read: no need to press A
         busy = bool(self.menu or (self.pages and not self._passing()) or self.image or self.hooks.current_ask()
-                    or self.calendar or self.pairing)
+                    or self.calendar or self.pairing or self.game)
         if not self.pairing and not getattr(self, "_asked_to_pair", False) and self.clock > 1.0:
             self._asked_to_pair = True
             if not self.hooks.paired():             # nothing works until it is paired: show how, first thing
@@ -1447,6 +1485,23 @@ class Office:
             self._last_signature, self._dirty_all = signature, False
             self._draw_calendar()
             return [(0, 0, W, H)]
+        if self.game and not self.pages and not self.menu and self.hooks.current_ask() is None:
+            view = self.game
+            if view["backdrop"] is None:                # the room as it is now, once, behind the window
+                self.game, self._dirty_all, self._last_signature = None, True, None
+                self._redraw()
+                self.game = view
+                view["backdrop"] = floating_2048.backdrop(self.frame)
+                self._dirty_all = True
+            signature = ("full", "game") + view["game"].signature()
+            if signature == self._last_signature and not self._dirty_all:
+                return []
+            self._last_signature, self._dirty_all = signature, False
+            self.frame.paste(view["backdrop"], (0, 0))
+            floating_2048.draw(self.frame, view["game"], self.font)
+            return [(0, 0, W, H)]
+        if self.game:
+            self.game["backdrop"] = None                # something else is on the screen: the room is drawn again
         if self.full and self.pages:
             signature = ("full", self.speaker, self.page, len(self.pages))
             if signature == self._last_signature and not self._dirty_all:

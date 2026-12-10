@@ -200,8 +200,13 @@ volume.
 
 ![The jukebox menu](docs/screenshots/jukebox-menu.png)
 
-**Arcade cabinet and sofa.** Quiz games your Muse runs on the Brick's screen,
-and small talk.
+**Arcade cabinet and sofa.** The arcade has **2048** in a window over the
+office: it runs on the Brick itself, so it answers at once. D-pad or stick to
+slide, X to start over, B to put it down; the board and your best score are
+kept for next time. The other entries are quiz games your Muse runs on the
+Brick's screen. The sofa is for small talk.
+
+![2048 in a window over the office](docs/screenshots/2048.png)
 
 ### Settings and the Muse link
 

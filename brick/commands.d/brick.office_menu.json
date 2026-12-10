@@ -1,5 +1,5 @@
 {
-  "description": "Add or remove one of your own items on a piece of furniture's menu in the Brick's office (the Muse screen). When the owner walks your character to that furniture and picks the item, its prompt is sent to you as a message from the owner. Stations: mailbox, calendar, desk, arcade (games), sofa (chat). Each menu holds at most 6 items. Returns all menus.",
+  "description": "Add or remove one of your own items on a piece of furniture's menu in the Brick's office (the Muse screen). When the owner walks your character to that furniture and picks the item, its prompt is sent to you as a message from the owner. Stations: mailbox, calendar, desk, arcade (games), sofa (chat). Each menu holds at most 6 items. The arcade already has 2048 built in (a real game window that runs on the Brick): do not add a text version of it. Returns all menus.",
   "exec": [
     "/mnt/UDISK/brick-muse/python/bin/python3",
     "/mnt/UDISK/brick-muse/brick_cmd.py",

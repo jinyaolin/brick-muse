@@ -402,5 +402,15 @@
  "已經連上 Niki({0})": "Connected to Niki ({0})",
  "還沒連上 Niki": "Not connected to Niki yet",
  "一切正常。": "Everything is fine.",
- "Brick 每分鐘會自己重試,稍等一下。": "The Brick retries by itself every minute. Wait a moment."
+ "Brick 每分鐘會自己重試,稍等一下。": "The Brick retries by itself every minute. Wait a moment.",
+ "最高": "Best",
+ "分數": "Score",
+ "湊出 2048 了!": "You made 2048!",
+ "沒有地方可以動了": "No moves left",
+ "方向鍵 移動   X 重新開始   B 關閉": "D-pad move   X restart   B close",
+ "A 繼續玩   X 重新開始   B 關閉": "A keep playing   X restart   B close",
+ "A 再玩一局   B 關閉": "A play again   B close",
+ "重新開始?": "Start over?",
+ "重新開始": "Start over",
+ "繼續玩": "Keep playing"
 }

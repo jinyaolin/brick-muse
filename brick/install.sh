@@ -22,7 +22,7 @@ cp "$HERE/sitecustomize.py" "$SITE/sitecustomize.py"
 # Our own BLE server replaces upstream's, which needs bluetoothd's GATT manager.
 cp "$HERE/ble_server.py" "$SITE/musegadget/ble_server.py"
 # The local API, the Muse commands and the device guide.
-cp "$HERE/office.py" "$HERE/i18n.py" "$HERE/brickd.py" "$HERE/brick_cmd.py" "$HERE/muse_service.py" "$HERE/muse_call.py" "$HERE/tv_player.py" "$HERE/tv_resolver.py" "$HERE/guide.md" \
+cp "$HERE/office.py" "$HERE/floating_2048.py" "$HERE/i18n.py" "$HERE/brickd.py" "$HERE/brick_cmd.py" "$HERE/muse_service.py" "$HERE/muse_call.py" "$HERE/tv_player.py" "$HERE/tv_resolver.py" "$HERE/guide.md" \
     "$HERE/selftest.py" "$HERE/protected_paths.txt" "$BM/"
 rm -rf "$BM/lang" && mkdir -p "$BM/lang" && cp "$HERE"/lang/*.json "$BM/lang/"
 rm -rf "$BM/selftests" && mkdir -p "$BM/selftests" && cp "$HERE"/selftests/*.json "$BM/selftests/"
