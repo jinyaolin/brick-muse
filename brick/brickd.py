@@ -2748,6 +2748,14 @@ class Hooks:
     def unread(self) -> int:
         return inbox.unread
 
+    def battery(self) -> dict:
+        """The Brick's battery, read at most every 15 seconds (the office asks each frame)."""
+        read_at, value = getattr(self, "_battery", (0.0, {}))
+        if time.monotonic() - read_at > 15 or not value:
+            value = battery()
+            self._battery = (time.monotonic(), value)
+        return value
+
     def organize(self) -> None:
         threading.Thread(target=organize_documents, daemon=True).start()
 

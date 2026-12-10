@@ -1557,7 +1557,8 @@ class Office:
                          bool(self._music), bool(self._tv_behind) and id(self.hooks.tv_preview()),
                          tuple((h["key"], h["stage"][:40], h["asking"]) for h in self.helpers),
                          tuple(w.get("asking") for w in self.workers),
-                         tuple((slot, st["parked"] and st["parked"]["id"]) for slot, st in self.desk_stations.items()))
+                         tuple((slot, st["parked"] and st["parked"]["id"]) for slot, st in self.desk_stations.items()),
+                         self._wall_state())
         signature = (overlay, sprite_state, box_state, workers_state)
         if signature == self._last_signature and not self._dirty_all:
             return dirty
@@ -1689,9 +1690,51 @@ class Office:
             x = left + width + 10 + bar * 7
             draw.rectangle((x, top + height - tall, x + 4, top + height - 1), fill=(90, 140, 220))
 
+    def _wall_state(self) -> tuple:
+        """What the wall clock and the battery show now."""
+        battery = self.hooks.battery()
+        return (time.strftime("%H:%M"), battery.get("percent", -1), battery.get("status") == "Charging",
+                bool(battery.get("usb_power")))
+
+    def _draw_wall_clock(self, draw) -> None:
+        """The clock on the wall, top right: the time of day."""
+        left, top, right, bottom = W - 122, 7, W - 14, 47
+        draw.rectangle((left, top, right, bottom), fill=INK)
+        draw.rectangle((left + 4, top + 4, right - 4, bottom - 4), fill=(28, 44, 40))
+        font, text = self.font(26), time.strftime("%H:%M")
+        box = font.getbbox(text)
+        draw.text(((left + right - (box[2] - box[0])) / 2 - box[0], (top + bottom - (box[3] - box[1])) / 2 - box[1]),
+                  text, font=font, fill=(140, 230, 170))
+
+    def _draw_battery(self, draw) -> None:
+        """The Brick's battery, in the bottom left corner of the room."""
+        battery = self.hooks.battery()
+        percent = battery.get("percent", -1)
+        if not isinstance(percent, int) or percent < 0:
+            return                                      # nothing to read it from
+        powered = battery.get("status") == "Charging" or bool(battery.get("usb_power"))
+        font, text = self.font(20), f"{min(percent, 100)}%"
+        left, bottom = 8, MAP_H - 8
+        right, top = left + 62 + (22 if powered else 0) + round(font.getlength(text)) + 10, bottom - 34
+        draw.rounded_rectangle((left, top, right, bottom), radius=8, fill=PAPER, outline=INK, width=2)
+        x, y = left + 9, top + 8                        # the cell: 40 by 18, with its cap
+        draw.rectangle((x, y, x + 40, y + 18), outline=INK, width=2)
+        draw.rectangle((x + 41, y + 5, x + 44, y + 13), fill=INK)
+        level = (224, 60, 50) if percent <= 15 else WARN if percent <= 35 else GOOD
+        draw.rectangle((x + 4, y + 4, x + 4 + round(32 * min(percent, 100) / 100), y + 14), fill=level)
+        x += 52
+        if powered:                                     # plugged in: a bolt
+            draw.polygon(((x + 9, y - 2), (x + 1, y + 10), (x + 7, y + 10), (x + 4, y + 20), (x + 13, y + 7),
+                          (x + 7, y + 7)), fill=WARN)
+            x += 22
+        box = font.getbbox(text)
+        draw.text((x - box[0], (top + bottom - (box[3] - box[1])) / 2 - box[1]), text, font=font, fill=INK)
+
     def _draw_dynamic(self, sx: int, sy: int, state: tuple) -> None:
         draw = ImageDraw.Draw(self.frame)
         _, _, facing, frame, emote, talking, unread, working = state
+        self._draw_wall_clock(draw)
+        self._draw_battery(draw)
         # Live furniture: the mailbox flag and the desk's monitor.
         for station in self.office["stations"]:
             x, y = station["tiles"][0]
