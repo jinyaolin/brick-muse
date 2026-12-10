@@ -150,7 +150,9 @@ screen.
 
 Stand in front of a piece of furniture and press A. Menu entries that start
 with **Ask NIKI…** (it shows your own Muse's name) are the ones where you then
-say what you want.
+say what you want. The clock on the wall shows the time; the battery in the
+bottom left corner of the room is the Brick's own (a bolt means it is plugged
+in).
 
 **Desks — hand out work.** *Ask … to do a new task*, then describe it out loud.
 A clone of your Muse sits down at a free desk and works on it in the
