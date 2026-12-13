@@ -3169,6 +3169,7 @@ class Screen:
         self.inbox.save()
         led(effect="off", cycles=0)
         log("Muse screen opened")
+        threading.Thread(target=reconnect_now, daemon=True).start()
         threading.Thread(target=tv.warm, daemon=True).start()
         last_minute = None
         last = time.monotonic()
@@ -3786,6 +3787,25 @@ class Pairing:
 
 
 pairing = Pairing()
+
+_reconnected_at = 0.0
+
+
+def reconnect_now() -> None:
+    """The owner has just opened the Muse screen and Muse is not connected: connect now,
+    not when the SDK's wait (up to a minute) runs out. Only the connection is started
+    again, and not twice in two minutes."""
+    global _reconnected_at
+    connected, _ = service_connected()
+    if connected is not False or not PAIRING_FILE.exists() or time.monotonic() - _reconnected_at < 120:
+        return
+    _reconnected_at = time.monotonic()
+    log("the Muse screen was opened while Muse is not connected: connecting again at once")
+    try:
+        subprocess.Popen(["/bin/sh", str(BM / "bin" / "service.sh"), "restart-link"], start_new_session=True,
+                         stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    except OSError as err:
+        log("could not start the connection again:", err)
 
 
 def restart_services() -> None:

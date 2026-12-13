@@ -36,6 +36,7 @@ ticks=0
 sick=0          # checks in a row that found Wi-Fi up but not working
 mends=0
 sick_since=0
+kicked=0
 
 # Starting Wi-Fi is when the Brick Pro's kernel is most likely to panic (see
 # tune.sh), so the stick polling is paused for those few seconds: trimui_inputd
@@ -83,6 +84,17 @@ mend_wifi() {
     esac
     killall udhcpc 2>/dev/null
     udhcpc -i wlan0 >/dev/null 2>&1 &
+}
+# The network is back: connect to Muse now, not when the SDK's wait (up to a
+# minute) runs out. Only when it is not connected, and not twice in two minutes.
+kick_link() {
+    now=$(date +%s)
+    [ $((now - kicked)) -lt 120 ] && return
+    tail -n 400 "$LOG" 2>/dev/null | grep -E "registered with the Muse|session ended|session failed|VM fetch failed" \
+        | tail -n 1 | grep -q "registered with the Muse" && return
+    kicked=$now
+    note "the network is back: connecting to Muse again at once"
+    "$BM/bin/service.sh" restart-link >/dev/null 2>&1
 }
 # Whatever ends this script, the sticks and buttons must not stay frozen.
 trap 'killall -CONT trimui_inputd 2>/dev/null; exit 0' TERM INT
@@ -150,7 +162,10 @@ while :; do
             if [ $((ticks % 3)) = 0 ]; then
                 state=$(net_state)
                 if [ "$state" = ok ]; then
-                    [ "$mends" -gt 0 ] && note "Wi-Fi works again after $(($(date +%s) - sick_since)) s ($mends tries)"
+                    if [ "$mends" -gt 0 ]; then
+                        note "Wi-Fi works again after $(($(date +%s) - sick_since)) s ($mends tries)"
+                        kick_link
+                    fi
                     sick=0; mends=0
                 else
                     [ "$sick" = 0 ] && sick_since=$(date +%s)

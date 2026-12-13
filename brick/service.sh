@@ -5,8 +5,9 @@
 #   musegadget  the connection to Muse (only once the Brick is paired)
 #   guard       the safety net that restores a working version (guard.sh)
 #   stayon      keeps the Brick awake and online with its screen off (stayon.sh)
-# Usage: service.sh start|stop|restart|restart-muse|status|log [lines]
+# Usage: service.sh start|stop|restart|restart-muse|restart-link|status|log [lines]
 # restart-muse leaves the guard running (it is what the guard itself calls).
+# restart-link starts only the connection to Muse again: the screen stays as it is.
 BM=/mnt/UDISK/brick-muse
 RUN=/tmp/musegadget
 LOG="$BM/log/musegadget.log"
@@ -66,10 +67,18 @@ case "${1:-status}" in
     stop) stop ;;
     restart) stop; start ;;
     restart-muse) stop muse; start muse ;;
+    restart-link)
+        [ -f "$BM/state/pairing.json" ] || { echo "musegadget: not paired yet"; exit 0; }
+        . "$BM/env.sh"
+        mkdir -p "$RUN" "$BM/log"
+        if running musegadget; then kill "$(cat "$RUN/musegadget.pid")"; fi
+        rm -f "$RUN/musegadget.pid"
+        sleep 1
+        supervise musegadget "$PY" "$BM/muse_service.py" run ;;
     status)
         for name in brickd musegadget guard stayon; do
             if running "$name"; then echo "$name: running"; else echo "$name: not running"; fi
         done ;;
     log) tail -n "${2:-40}" "$LOG" ;;
-    *) echo "usage: $0 start|stop|restart|restart-muse|status|log" >&2; exit 2 ;;
+    *) echo "usage: $0 start|stop|restart|restart-muse|restart-link|status|log" >&2; exit 2 ;;
 esac
