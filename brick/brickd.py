@@ -3788,7 +3788,7 @@ class Pairing:
 
 pairing = Pairing()
 
-_reconnected_at = 0.0
+_reconnected_at = float("-inf")
 
 
 def reconnect_now() -> None:
@@ -3800,7 +3800,14 @@ def reconnect_now() -> None:
     if connected is not False or not PAIRING_FILE.exists() or time.monotonic() - _reconnected_at < 120:
         return
     _reconnected_at = time.monotonic()
-    log("the Muse screen was opened while Muse is not connected: connecting again at once")
+    state = muse_machine_state()
+    if state.upper() == "SUSPENDED":
+        # Nothing here can wake it (the SDK's issue 701): say so, and what does.
+        log("the Muse screen was opened while Muse's machine is suspended: telling the owner")
+        if screen.office is not None:
+            screen.office.say("系統", "Niki 的主機在休眠,Brick 叫不醒她。請用手機開 Muse App 跟她說句話。")
+        return
+    log(f"the Muse screen was opened while Muse is not connected (machine: {state or '?'}): connecting again at once")
     try:
         subprocess.Popen(["/bin/sh", str(BM / "bin" / "service.sh"), "restart-link"], start_new_session=True,
                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
