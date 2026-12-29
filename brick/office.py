@@ -31,6 +31,7 @@ from PIL import Image, ImageDraw, ImageOps
 
 from i18n import T
 import floating_2048
+import viewer
 
 W, H = 1024, 768
 TILE = 64
@@ -206,6 +207,13 @@ class Office:
         self.pairing = False            # the pairing screen is open (what it shows is the daemon's: hooks.pairing_view)
         self.menu = None                # {"title", "options", "index", "done"}
         self.image = None               # a picture shown over the room
+        self.image_path = None          # the file it came from: A opens it over the whole screen
+        self.image_caption = ""         # what was said with it, shown as the viewer's heading
+        self.viewer = None              # viewer.View: that picture being read, filling the screen
+        self.viewer_loading = None      # (path, caption) waiting to be read in: a big one takes a second or two
+        self._loading_drawn = False
+        self._held_since = None         # when the direction held now was first held (the viewer's scrolling)
+        self._held_dir = None
         self.mood = "idle"              # idle | thinking | listening
         self.b_held_since = None
         self.leave = False
@@ -233,8 +241,8 @@ class Office:
         if not self.pages:
             self._next_entry()
 
-    def show_image(self, picture: Image.Image, caption: str = "") -> None:
-        self.image = picture
+    def show_image(self, picture: Image.Image, caption: str = "", path: str | None = None) -> None:
+        self.image, self.image_path, self.image_caption = picture, path, caption or ""
         if caption:
             self.say("Niki", caption)
 
@@ -281,7 +289,7 @@ class Office:
             self.route = []
         if name == "B":
             self.b_held_since = (self.clock if down and not (self.menu or self.pages or self.image or self.calendar
-                                                             or self.pairing or self.game) else None)
+                                                             or self.pairing or self.game or self.viewer) else None)
         if not down:
             return
         if self.pairing and not self.menu and not self.pages:
@@ -292,6 +300,9 @@ class Office:
             return
         if self.game and not self.menu and not self.pages and self.hooks.current_ask() is None:
             self._game_key(name)
+            return
+        if self.viewer is not None and not self.menu and not self.pages:
+            self._viewer_key(name)
             return
         ask = self.hooks.current_ask()
         if ask is not None:
@@ -315,7 +326,10 @@ class Office:
                 menu["done"](menu["index"] if name == "A" else None)
             return
         if self.image is not None and name in ("A", "B") and not self.pages:
-            self.image = None
+            if name == "A" and self.image_path:         # A: read it over the whole screen
+                self._open_viewer()
+            else:
+                self.image, self.image_path, self.image_caption = None, None, ""
             return
         if self.pages:
             if name == "X":
@@ -716,6 +730,57 @@ class Office:
                     game.new_game()
 
             self.open_menu("重新開始?", ["重新開始", "繼續玩"], chosen)
+
+    # -- A picture over the whole screen ------------------------------------------
+
+    def _open_viewer(self) -> None:
+        """The picture Niki sent, filling the screen, to scroll and zoom. Reading in a big
+        one takes a second or two and holds this thread, so the screen says so first:
+        `tick` loads it on the frame after the notice has gone out."""
+        self.viewer_loading = (self.image_path, self.image_caption)
+        self._loading_drawn = False
+        self.image, self._dirty_all, self._held_since = None, True, None
+
+    def _load_viewer(self) -> None:
+        path, caption = self.viewer_loading
+        self.viewer_loading, self._loading_drawn = None, False
+        try:
+            view = viewer.load(path, caption)
+        except Exception as err:                        # gone, truncated, too big, or not a picture
+            self.image_path, self.image_caption = None, ""
+            self._dirty_all, self._last_signature = True, None
+            self.say("系統", T("這張圖打不開:{0}").format(str(err)[:80]))
+            return
+        view.shown_at = self.clock
+        self.viewer, self._dirty_all, self._held_since = view, True, None
+
+    def _viewer_key(self, name: str) -> None:
+        view = self.viewer
+        if name == "B":
+            view.close()
+            self.viewer, self.image_path, self.image_caption = None, None, ""
+            self._dirty_all, self._last_signature, self._held_since = True, None, None
+        elif name == "A":
+            if view.page_on():
+                self._dirty_all = True
+            else:                                       # the end of it: once more closes
+                view.shown_at = self.clock
+                self._dirty_all = True
+        elif name == "X":
+            view.zoom_on()
+            view.shown_at = self.clock
+            self._dirty_all = True
+        # up/down/left/right are not read here: tick() scrolls from the held direction,
+        # which covers the d-pad and the stick alike.
+
+    def _viewer_tick(self, dt: float, held: str | None) -> None:
+        if held is None:
+            self._held_since = None
+            return
+        if self._held_since is None or self._held_dir != held:
+            self._held_since, self._held_dir = self.clock, held
+        if self.viewer.scroll(held, dt, self.clock - self._held_since):
+            self._dirty_all = True
 
     # -- The wall calendar ------------------------------------------------------
 
@@ -1255,7 +1320,9 @@ class Office:
         showing = ("call" if call != "idle" else "question" if self.hooks.current_ask()
                    else f"menu: {self.menu['title']}" if self.menu else "picture" if self.image is not None
                    else "reading (full screen)" if self.pages and self.full
-                   else "message" if self.pages else "playing 2048 (a window over the room)" if self.game else "room")
+                   else "message" if self.pages
+                   else "playing 2048 (a window over the room)" if self.game
+                   else "a picture (full screen)" if self.viewer is not None else "room")
         idle = self.clock - self.last_input
         return {"niki": {"x": self.x, "y": self.y, "facing": self.facing, "at": at, "at_name": at_name,
                          "moved_by": ("you" if self.route and self.sent_by_muse
@@ -1430,7 +1497,7 @@ class Office:
                 self._read_since = None
                 self._next_entry()              # read: no need to press A
         busy = bool(self.menu or (self.pages and not self._passing()) or self.image or self.hooks.current_ask()
-                    or self.calendar or self.pairing or self.game)
+                    or self.calendar or self.pairing or self.game or self.viewer or self.viewer_loading)
         if not self.pairing and not getattr(self, "_asked_to_pair", False) and self.clock > 1.0:
             self._asked_to_pair = True
             if not self.hooks.paired():             # nothing works until it is paired: show how, first thing
@@ -1445,6 +1512,10 @@ class Office:
                 if arrival:                         # she is there: turn to it
                     self.facing = arrival[0]
                     self._show_emote(arrival[1])
+        if self.viewer_loading is not None and self._loading_drawn:
+            self._load_viewer()                         # the notice is on the screen: now read it in
+        if self.viewer is not None and not self.menu and not self.pages:
+            self._viewer_tick(dt, held)
         self._self_move(held, busy)
         if self.move_from is None and held and not busy and self.mood != "listening":
             self.facing = held
@@ -1487,6 +1558,19 @@ class Office:
             self._last_signature, self._dirty_all = signature, False
             self._draw_calendar()
             return [(0, 0, W, H)]
+        if self.viewer_loading is not None:
+            if self._loading_drawn and not self._dirty_all:
+                return []
+            self._dirty_all, self._last_signature = False, ("full", "loading")
+            viewer.draw_loading(self.frame, self.font)
+            self._loading_drawn = True
+            return [(0, 0, W, H)]
+        if self.viewer is not None and not self.pages and not self.menu and self.hooks.current_ask() is None:
+            signature = ("full", "viewer") + self.viewer.signature(self.clock)
+            if signature == self._last_signature and not self._dirty_all:
+                return []
+            self._last_signature, self._dirty_all = signature, False
+            return viewer.draw(self.frame, self.viewer, self.font, self.clock)
         if self.game and not self.pages and not self.menu and self.hooks.current_ask() is None:
             view = self.game
             if view["backdrop"] is None:                # the room as it is now, once, behind the window

@@ -3556,7 +3556,7 @@ def show_in_office(message: dict) -> None:
             return
         if message.get("image"):
             try:
-                office.show_image(office_view.fit_picture(message["image"]), text)
+                office.show_image(office_view.fit_picture(message["image"]), text, message["image"])
             except Exception as err:
                 log("can't show", message["image"], err)
         elif text:

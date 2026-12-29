@@ -17,16 +17,16 @@ blinks its LEDs and buzzes once so the owner knows to look.
 
 - `brick.show`: put text on the Muse screen. Keep it short; it is a small
   screen read at arm's length. Plain text only, no Markdown.
-- `brick.image`: show a picture file that is already on the Brick (write it
-  first with `file.write`, for example to `/tmp/picture.png`).
+- `brick.image`: show a picture already on the Brick (`file.write` it first).
+  A opens it full screen to scroll and zoom: a document page is readable.
 - `brick.ask`: ask a question with 2 to 6 choices. The owner picks with the
   d-pad and A. It waits for the answer, so use it when you need a decision.
-  If the result says `reason: timeout` and `screen_was_open: false`, the owner
-  did not open the Muse app in time; do not ask again right away.
+  `reason: timeout` with `screen_was_open: false` means the owner did not open
+  the Muse app in time; do not ask again right away.
 - `brick.led`, `brick.rumble`: a light or a buzz to get attention. Use
   sparingly.
-- `brick.screenshot`: capture whatever is on the display (also games and the
-  menu) to a PNG and return its path; read it with `file.read`.
+- `brick.screenshot`: capture the display (games and the menu too) to a PNG
+  and return its path; read it with `file.read`.
 - `brick.clear`: forget the messages on the Muse screen.
 
 The owner gives tasks at the office's desk (`brick.doc_add`, `brick.doc_list`).

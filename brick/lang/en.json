@@ -412,5 +412,12 @@
  "A 再玩一局   B 關閉": "A play again   B close",
  "重新開始?": "Start over?",
  "重新開始": "Start over",
- "繼續玩": "Keep playing"
+ "繼續玩": "Keep playing",
+ "方向鍵 捲動   A 下一頁   X 大小   B 關閉": "D-pad scroll   A next page   X size   B close",
+ "整頁": "Whole page",
+ "寬度": "Full width",
+ "放大": "Closer",
+ "這張圖打不開:{0}": "This picture will not open: {0}",
+ "圖太大了({0}×{1})": "too big ({0}x{1})",
+ "開啟中…": "Opening…"
 }

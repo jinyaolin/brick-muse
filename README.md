@@ -210,6 +210,17 @@ Brick's screen. The sofa is for small talk.
 
 ![2048 in a window over the office](docs/screenshots/2048.png)
 
+**Pictures and documents.** When your Muse sends a picture (`brick.image`) a
+small preview sits over the room; press **A** and it fills the screen, to read.
+The d-pad or stick scrolls and speeds up as you hold it, **A** jumps a screenful
+on, **X** cycles whole page / full width / closer, **B** closes. So anything
+your Muse can render — a page of a document, a chart, a web page — is readable
+on the Brick: ask it to render around 1200-2000 pixels wide. The picture is
+bounded on the way in (at most 8 megapixels; over 30 is refused) so that reading
+one never crowds out the Muse connection.
+
+![A document page filling the screen](docs/screenshots/viewer.png)
+
 ### Settings and the Muse link
 
 The old computer in the top-right corner holds the settings: the language
