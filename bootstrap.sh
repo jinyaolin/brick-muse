@@ -12,7 +12,18 @@ PY_SHA=75e8448caee1ad84d8ed3b923e7f48046da746b5f944acc9ff0834b5d27d4f67
 BM=/mnt/UDISK/brick-muse
 
 mkdir -p "$HERE/build/python-dl" "$HERE/build/wheels"
-[ -d "$HERE/upstream" ] || git clone -q --depth 1 https://github.com/facebookincubator/muse-gadget-sdk.git "$HERE/upstream"
+# The upstream SDK, kept current: a rerun installs what upstream has now.
+# (SDK_REF=<commit|tag> pins it; UPSTREAM_PULL=0 keeps the clone as it is.)
+if [ -d "$HERE/upstream" ]; then
+    if [ "${UPSTREAM_PULL:-1}" = 1 ]; then
+        git -C "$HERE/upstream" fetch -q --depth 1 origin "${SDK_REF:-HEAD}"
+        git -C "$HERE/upstream" checkout -q --detach FETCH_HEAD
+    fi
+else
+    git clone -q --depth 1 https://github.com/meta/muse-gadget-sdk.git "$HERE/upstream"
+    [ -n "${SDK_REF:-}" ] && { git -C "$HERE/upstream" fetch -q --depth 1 origin "$SDK_REF"; git -C "$HERE/upstream" checkout -q --detach FETCH_HEAD; }
+fi
+echo "upstream SDK: $(git -C "$HERE/upstream" log --format='%h %ad %s' --date=short -1 | cut -c1-80)"
 
 if ! ssh "${OPTS[@]}" "$HOST" "[ -x $BM/python/bin/python3 ]"; then
     cd "$HERE/build/python-dl"

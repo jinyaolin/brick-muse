@@ -10,10 +10,13 @@
 # session says it is registered with Muse. Nothing is done while the Brick is
 # unpaired, offline, in a call or in the middle of a self-update.
 #
-# Nor while Muse's own side is what is down: "HTTP 502" on connecting means the
-# Muse's machine is asleep or starting, which no restart here can change (the
-# log of 12 and 13 December 2026: four restarts and one reinstall, each closing
-# the screen, none of them shortening the wait). The SDK keeps trying by itself.
+# Nor while Muse's own side is what is down: "unreachable" (HTTP 502) on
+# connecting means the Muse's machine is asleep or starting, which no restart
+# here can change (the log of 12 and 13 December 2026: four restarts and one
+# reinstall, each closing the screen, none of them shortening the wait).
+# musegadget keeps trying by itself, and asks the API to wake the machine
+# (POST /vm/wake); the server does not accept device tokens for that yet, so
+# that wake is refused for now and only the Muse app wakes it.
 # And when only the connection is stuck, only the connection is started again.
 BM=/mnt/UDISK/brick-muse
 LOG="$BM/log/musegadget.log"
@@ -30,8 +33,14 @@ healthy() {
 
 their_side() {
     # (any of the last few tries: a 502 is often followed by a failed name lookup)
-    tail -n 400 "$LOG" 2>/dev/null | grep -E "registered with the Muse|session failed" | tail -n 6 \
-        | awk '/registered with the Muse/ { seen = 0 } /HTTP 502/ { seen = 1 } END { exit !seen }'
+    # musegadget calls a VM the edge can't reach "unreachable"; older versions let the
+    # 502 through as "session failed". Both say the same: their side, not ours.
+    tail -n 400 "$LOG" 2>/dev/null \
+        | grep -E "registered with the Muse|session failed|session ended: unreachable|could not reach the VM" \
+        | tail -n 8 \
+        | awk '/registered with the Muse/ { seen = 0 }
+               /HTTP 50[234]|unreachable/ { seen = 1 }
+               END { exit !seen }'
 }
 
 busy() {
