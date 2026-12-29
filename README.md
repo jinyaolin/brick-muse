@@ -221,6 +221,12 @@ one never crowds out the Muse connection.
 
 ![A document page filling the screen](docs/screenshots/viewer.png)
 
+The cabinet and a task's results use the same viewer: pick one and choose
+**See it here**, and your Muse lays it out as a picture and sends it. A result
+that is already a picture on the Brick opens straight away, without asking.
+**Open on phone (QR code)** is still there for anything you would rather read
+on a real browser.
+
 ### Settings and the Muse link
 
 The old computer in the top-right corner holds the settings: the language

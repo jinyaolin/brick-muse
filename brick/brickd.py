@@ -1927,6 +1927,16 @@ READ_PROMPT = (
     "純文字、不要 Markdown;內容很長就改成完整的重點整理(最多約 1500 字),表格改成一行一筆。"
     "顯示之後只回覆一句「顯示好了」。")
 
+# The owner picked "see it here": Muse lays the thing out as a picture, writes it
+# to the Brick and shows it, where the office's viewer scrolls and zooms it.
+VIEW_PROMPT = (
+    "請把這份東西排成圖片,顯示在我的 Brick 螢幕上:{what}。"
+    "做法:把內容畫成 PNG,寬 1600 像素,高度隨內容(總像素不要超過 800 萬),"
+    "用 file.write 的 data_b64 寫到 /tmp/view.png,再用 brick.image 顯示它。"
+    "字要夠大(標題約 48 像素、內文約 32 像素),白底深字,保留原本的標題、段落、表格和重點。"
+    "內容很長就分成幾張,一張一張依序顯示,每張都等我看完再送下一張。"
+    "排不出圖就改用 brick.show 顯示重點整理。顯示之後只回覆一句「顯示好了」。")
+
 CABINET_FILE = STATE / "cabinet.json"
 BOARD_FILE = STATE / "board.json"
 CABINET_KINDS = {"doc": "文件", "sheet": "試算表", "slide": "簡報", "space": "空間", "note": "筆記", "link": "連結"}
@@ -2673,6 +2683,10 @@ class Hooks:
     def redo_document(self, doc_id) -> None:
         self.listen_now("redo", doc_id)
 
+    def view_here(self, what: str, label: str) -> None:
+        """Ask Muse to lay `what` out as a picture and show it on the Brick."""
+        threading.Thread(target=say, args=(VIEW_PROMPT.format(what=what), label), daemon=True).start()
+
     def cabinet_read(self, item: dict) -> None:
         threading.Thread(target=say, args=(READ_PROMPT.format(key=item["key"], title=item["title"]),
                                            f"讀「{item['title']}」"), daemon=True).start()
@@ -2714,7 +2728,7 @@ class Hooks:
         path = output.get("path", "")
         try:
             if path.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp")):
-                office.show_image(office_view.fit_picture(path), output["title"])
+                office.show_image(office_view.fit_picture(path), output["title"], path)   # A reads it full screen
             else:
                 office.say("文件", f"【{output['title']}】\n{readable_text(path)[:8000]}")
         except (OSError, ValueError) as err:

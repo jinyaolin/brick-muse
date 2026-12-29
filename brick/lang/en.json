@@ -419,5 +419,9 @@
  "放大": "Closer",
  "這張圖打不開:{0}": "This picture will not open: {0}",
  "圖太大了({0}×{1})": "too big ({0}x{1})",
- "開啟中…": "Opening…"
+ "開啟中…": "Opening…",
+ "在 Brick 上看": "See it here",
+ "在這裡打開": "Open it here",
+ "在 Brick 上看「{0}」": "see “{0}” on the Brick",
+ "好,我排好版就顯示在這裡。": "OK, I'll lay it out and show it here."
 }

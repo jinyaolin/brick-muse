@@ -1209,7 +1209,7 @@ class Office:
             text = self.hooks.cabinet_text(item) or item["summary"]
             self.say("檔案", f"【{item['title']}】\n{text or '這份筆記還是空的。'}")
             return
-        actions = [("看摘要", "summary"), ("請NIKI顯示全文", "read")]
+        actions = [("看摘要", "summary"), ("在 Brick 上看", "view"), ("請NIKI顯示全文", "read")]
         actions.append(("用手機開(QR 碼)", "open") if item.get("url") else ("要在哪裡開?", "where"))
         actions.append(("返回", "back"))
 
@@ -1217,6 +1217,10 @@ class Office:
             action = actions[index][1] if index is not None else "back"
             if action == "summary":
                 self.say("檔案", f"【{item['title']}】\n{item['summary'] or '這份檔案還沒有摘要。'}")
+            elif action == "view":
+                self.hooks.view_here(f"檔案櫃裡 key 是「{item['key']}」、標題是「{item['title']}」的檔案",
+                                     T("在 Brick 上看「{0}」").format(item["title"]))
+                self.say("Niki", T("好,我排好版就顯示在這裡。").strip())
             elif action == "read":
                 self.hooks.cabinet_read(item)
             elif action == "open":
@@ -1296,9 +1300,31 @@ class Office:
             if index is None or index >= len(outputs):
                 self._open_document(document, where)
             else:
-                self.hooks.open_output(outputs[index])
+                self._open_output(outputs[index], lambda: self._open_outputs(document, where))
 
         self.open_menu("成果", [f"{kinds.get(o.get('kind'), '成果')}:{o['title']}" for o in outputs] + ["返回"], chosen)
+
+    def _open_output(self, output: dict, back) -> None:
+        """One thing Niki made: read it here, or take it to the phone."""
+        picture = str(output.get("path") or "").lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp"))
+        actions = ([("在這裡打開", "open")] if picture else [("在 Brick 上看", "view")])
+        if output.get("url"):
+            actions.append(("用手機開(QR 碼)", "open"))
+        actions.append(("返回", "back"))
+
+        def chosen(index) -> None:
+            action = actions[index][1] if index is not None else "back"
+            if action == "open":
+                self.hooks.open_output(output)
+            elif action == "view":
+                where = output.get("url") or output.get("path") or ""
+                self.hooks.view_here(f"「{output['title']}」" + (f"({where})" if where else ""),
+                                     T("在 Brick 上看「{0}」").format(output["title"]))
+                self.say("Niki", T("好,我排好版就顯示在這裡。").strip())
+            else:
+                back()
+
+        self.open_menu(output["title"], [label for label, _ in actions], chosen)
 
     # -- Time -----------------------------------------------------------------
 
