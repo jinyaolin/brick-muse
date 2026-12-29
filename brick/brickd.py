@@ -60,7 +60,7 @@ PAIRING_FILE = STATE / "pairing.json"
 # Brick itself (its identity, the pairing, the SDK token) stays in state/.
 PERSONAL = ("inbox.json", "quick_replies.json", "documents.json", "projects", "folders", "jukebox.json", "tv.json",
             "settings.json", "cabinet.json", "board.json", "calendar.json", "mail_report.json", "quick_chat",
-            "office_menus.json", "game_2048.json")
+            "office_menus.json", "game_2048.json", "pages")
 
 
 def account_key(machine_id: str) -> str:
@@ -141,6 +141,9 @@ QUICK_REPLIES = STATE / "quick_replies.json"
 DOCS = STATE / "documents.json"
 PROJECT_COPIES = STATE / "projects"     # the notes of each project, copied here by Muse to be read
 FOLDERS = STATE / "folders"         # one directory per task folder, for its files
+PAGES = STATE / "pages"             # documents Muse sent to be read here (brick.page), the last few kept
+PAGES_KEPT = 5
+MAX_PAGE_CHARS = 60_000             # what doctext lays out; past this she is told to send the heart of it
 MAX_DOCS = 40
 TASK_WAIT_S = 600                   # how long a task's first answer is waited for
 PORT = 8377
@@ -1922,20 +1925,30 @@ FIND_PROMPT = (
     "把它們列在我的 Brick 上讓我選;key 要用檔案櫃目錄裡的那一個,目錄裡沒有就先用 action sync 更新目錄。"
     "完全找不到就直接回覆一句話告訴我。回覆只要一句話。")
 
-READ_PROMPT = (
-    "請把檔案櫃裡這份檔案的內容用 brick.show 顯示在我的 Brick 上:key 是「{key}」,標題是「{title}」。"
-    "純文字、不要 Markdown;內容很長就改成完整的重點整理(最多約 1500 字),表格改成一行一筆。"
-    "顯示之後只回覆一句「顯示好了」。")
-
-# The owner picked "see it here": Muse lays the thing out as a picture, writes it
-# to the Brick and shows it, where the office's viewer scrolls and zooms it.
+# The owner picked "see it here": Muse sends the words and the Brick sets them. She
+# used to draw a PNG, which cost her a whole round trip of writing and running code
+# while the owner waited; the Brick has Pillow and the screen's font, so text sent
+# plainly is on the screen in milliseconds (doctext).
 VIEW_PROMPT = (
-    "請把這份東西排成圖片,顯示在我的 Brick 螢幕上:{what}。"
-    "做法:把內容畫成 PNG,寬 1600 像素,高度隨內容(總像素不要超過 800 萬),"
-    "用 file.write 的 data_b64 寫到 /tmp/view.png,再用 brick.image 顯示它。"
-    "字要夠大(標題約 48 像素、內文約 32 像素),白底深字,保留原本的標題、段落、表格和重點。"
-    "內容很長就分成幾張,一張一張依序顯示,每張都等我看完再送下一張。"
-    "排不出圖就改用 brick.show 顯示重點整理。顯示之後只回覆一句「顯示好了」。")
+    "請把這份東西顯示在我的 Brick 螢幕上:{what}。"
+    "用 brick.page 指令:text 填它的完整內容(Markdown:標題用 #、清單用 -、表格用 |),title 填標題。"
+    "Brick 會自己排版,所以不要畫圖、不要寫程式產生 PNG,直接把文字送過來就好,這樣最快。"
+    "內容超過 6 萬字就挑最重要的部分送。顯示之後只回覆一句「顯示好了」。")
+
+def keep_page(text: str, title: str) -> str:
+    """A document Muse sent, kept on the Brick so it survives a closed screen and can
+    be opened again from the message history. Only the last few are kept: they are
+    things to read now, not a second filing cabinet."""
+    PAGES.mkdir(parents=True, exist_ok=True)
+    for stale in sorted(PAGES.glob("*.md"))[:-(PAGES_KEPT - 1)]:
+        try:
+            stale.unlink()
+        except OSError:
+            pass
+    page = PAGES / f"{int(time.time() * 1000)}.md"
+    page.write_text((f"# {title}\n\n" if title else "") + text, encoding="utf-8")
+    return str(page)
+
 
 CABINET_FILE = STATE / "cabinet.json"
 BOARD_FILE = STATE / "board.json"
@@ -2686,10 +2699,6 @@ class Hooks:
     def view_here(self, what: str, label: str) -> None:
         """Ask Muse to lay `what` out as a picture and show it on the Brick."""
         threading.Thread(target=say, args=(VIEW_PROMPT.format(what=what), label), daemon=True).start()
-
-    def cabinet_read(self, item: dict) -> None:
-        threading.Thread(target=say, args=(READ_PROMPT.format(key=item["key"], title=item["title"]),
-                                           f"讀「{item['title']}」"), daemon=True).start()
 
     def arm_dictation(self) -> None:
         screen.dictation = True
@@ -3560,7 +3569,7 @@ def show_in_office(message: dict) -> None:
         text = message.get("text") or ""
         if message.get("title"):
             text = f"【{message['title']}】{text}"
-        if tv.on_screen and text and not message.get("image"):
+        if tv.on_screen and text and not message.get("image") and not message.get("document"):
             # A video is on: the words go over it for a moment, and are not left
             # waiting in the office to be pressed through afterwards. They stay in
             # the history (SELECT).
@@ -3568,7 +3577,13 @@ def show_in_office(message: dict) -> None:
                 words = drawable(text)[:84]
                 tv.send("text " + "\\n".join(words[i:i + 28] for i in range(0, len(words), 28)))
             return
-        if message.get("image"):
+        if message.get("document"):
+            try:
+                office.show_document(Path(message["document"]).read_text(encoding="utf-8", errors="replace"), text)
+            except Exception as err:
+                log("can't show", message["document"], err)
+                office.say("系統", "這份文件不見了。")
+        elif message.get("image"):
             try:
                 office.show_image(office_view.fit_picture(message["image"]), text, message["image"])
             except Exception as err:
@@ -4127,6 +4142,14 @@ def handle(method: str, path: str, body: dict) -> dict:
             picture.verify()
         return post("muse", str(body.get("caption") or "")[:1000], body.get("notify", True) is not False,
                     image=image_path)
+    if path == "/page":
+        text = str(body.get("text") or "").strip()
+        if not text:
+            raise ValueError("text is required: the document itself, as Markdown or plain text")
+        if len(text) > MAX_PAGE_CHARS:
+            raise ValueError(f"text is over {MAX_PAGE_CHARS} characters: send the part that matters most")
+        title = " ".join(str(body.get("title") or "").split())[:60]
+        return post("muse", title, body.get("notify", True) is not False, document=keep_page(text, title))
     if path == "/ask":
         question = str(body.get("question") or "").strip()
         options = body.get("options")

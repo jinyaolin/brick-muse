@@ -423,5 +423,8 @@
  "在 Brick 上看": "See it here",
  "在這裡打開": "Open it here",
  "在 Brick 上看「{0}」": "see “{0}” on the Brick",
- "好,我排好版就顯示在這裡。": "OK, I'll lay it out and show it here."
+ "好,我排好版就顯示在這裡。": "OK, I'll lay it out and show it here.",
+ "(圖:{0})": "(image: {0})",
+ "(太長了,只排到這裡)": "(too long — it stops here)",
+ "這份文件排不出來:{0}": "This document will not set: {0}"
 }

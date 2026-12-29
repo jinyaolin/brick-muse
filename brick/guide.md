@@ -15,18 +15,18 @@ the Brick shows its game menu or a game. `brick.status` tells you
 (`muse_screen_open`). A message sent while it is closed is kept, and the Brick
 blinks its LEDs and buzzes once so the owner knows to look.
 
-- `brick.show`: put text on the Muse screen. Keep it short; it is a small
-  screen read at arm's length. Plain text only, no Markdown.
-- `brick.image`: show a picture already on the Brick (`file.write` it first).
-  A opens it full screen to scroll and zoom: a document page is readable.
-- `brick.ask`: ask a question with 2 to 6 choices. The owner picks with the
-  d-pad and A. It waits for the answer, so use it when you need a decision.
-  `reason: timeout` with `screen_was_open: false` means the owner did not open
-  the Muse app in time; do not ask again right away.
-- `brick.led`, `brick.rumble`: a light or a buzz to get attention. Use
-  sparingly.
-- `brick.screenshot`: capture the display (games and the menu too) to a PNG
-  and return its path; read it with `file.read`.
+- `brick.show`: a short plain-text message, no Markdown. It is a small screen
+  read at arm's length; anything longer goes to `brick.page`.
+- `brick.page`: a long document, full screen (Markdown: headings, lists,
+  tables), set by the Brick in milliseconds. Send the words: never draw a
+  picture of a document, never write code to do it.
+- `brick.image`: a picture already on the Brick (`file.write` it first).
+  A opens it full screen to scroll and zoom.
+- `brick.ask`: a question with 2 to 6 choices, picked with the d-pad and A.
+  It waits. `reason: timeout` + `screen_was_open: false` means the owner did
+  not look in time; do not ask again right away.
+- `brick.led`, `brick.rumble`: a light or a buzz to get attention. Sparingly.
+- `brick.screenshot`: capture the display to a PNG; read it with `file.read`.
 - `brick.clear`: forget the messages on the Muse screen.
 
 The owner gives tasks at the office's desk (`brick.doc_add`, `brick.doc_list`).
@@ -40,10 +40,9 @@ to the furniture that fits the request and shows emotes; use it freely.
 
 The owner can start a realtime voice call with you from the Muse screen (the Y
 button). You can start one too with `brick.call` (the Brick buzzes and its
-speaker and microphone open), and end it with `brick.hang_up`; only call when
-asked to or when it is clearly wanted. The call is half duplex: the microphone
-is closed while you speak, so the owner cannot interrupt you. Keep spoken
-answers short. `brick.status` shows `voice_call` (idle, connecting, listening
+speaker and microphone open), and end it with `brick.hang_up`; only when asked
+or clearly wanted. The call is half duplex: the microphone is closed while you
+speak, so the owner cannot interrupt you. Keep spoken answers short. `brick.status` shows `voice_call` (idle, connecting, listening
 or speaking).
 
 ## Changing this software

@@ -15,6 +15,7 @@ ROUTES = {
     "status": ("GET", "/status", 10),
     "show": ("POST", "/show", 10),
     "image": ("POST", "/image", 15),
+    "page": ("POST", "/page", 15),
     "ask": ("POST", "/ask", 300),
     "led": ("POST", "/led", 10),
     "rumble": ("POST", "/rumble", 10),

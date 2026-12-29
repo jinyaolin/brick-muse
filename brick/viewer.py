@@ -1,9 +1,14 @@
 """A picture over the whole screen: the Brick's document viewer.
 
-Niki sends a picture with `brick.image` (a page of a document, a chart, a web
-page she rendered). The office shows a small preview over the room, and A opens
-it here, filling the screen: the d-pad or the stick scrolls, A jumps a screenful
-on, X changes how big it is, B closes.
+Two things arrive here. A picture Niki sends with `brick.image` (a chart, a photo,
+a web page she rendered): the office shows a small preview over the room, and A
+opens it here. And a document the Brick typeset itself with `doctext` — a project
+note already on the Brick, or text Niki sent with `brick.page` — which comes here
+straight away, as a run of sheets.
+
+Either way it fills the screen: the d-pad or the stick scrolls, A jumps a
+screenful on (and off the foot of a sheet, to the next one; up off the top goes
+back), X changes how big it is, B closes.
 
 A picture is scaled once per zoom step and kept, so a frame is one crop and one
 paste, which the Brick manages at its screen's pace. The source and the scaled
@@ -58,6 +63,12 @@ def load(path: str, caption: str = "") -> "View":
     return View(picture, caption)
 
 
+def document(doc, caption: str = "") -> "View":
+    """A document `doctext` has laid out: its first sheet now, the rest drawn as they
+    are turned to, so a forty-page report costs what one page costs."""
+    return View(doc.page(0), caption, doc=doc)
+
+
 def _shrink(width: int, height: int) -> float:
     """How much of a picture that size the Brick keeps: 1.0 for one it can hold whole."""
     return min(1.0, MAX_SOURCE_WIDTH / width, (MAX_SOURCE_PIXELS / (width * height)) ** 0.5)
@@ -66,9 +77,13 @@ def _shrink(width: int, height: int) -> float:
 class View:
     """One picture being read: the zoom, where in it we are, and that size of it."""
 
-    def __init__(self, source: Image.Image, caption: str = ""):
+    def __init__(self, source: Image.Image, caption: str = "", doc=None):
         self.source = source
         self.caption = caption
+        # A document (doctext.Doc) is many sheets of paper, drawn one at a time: A off
+        # the foot of one turns to the next, up off the top of one turns back.
+        self.doc = doc
+        self.index = 0
         # A picture taller than the screen is a document: start at its full width, to read.
         self.zoom = 1 if source.height * W > source.width * H else 0
         self.x = self.y = 0.0
@@ -105,6 +120,25 @@ class View:
     def close(self) -> None:
         """Let go of the pictures: the Brick has little memory to spare."""
         self.source = self.scaled = None
+        if self.doc is not None:
+            self.doc.close()
+
+    def _turn(self, step: int, to_foot: bool = False) -> bool:
+        """The sheet before or after this one, at the same zoom. False at either end,
+        and for a picture, which is one sheet."""
+        if self.doc is None or not 0 <= self.index + step < len(self.doc):
+            return False
+        self.index += step
+        self.source = self.doc.page(self.index)     # the one before it is let go of in there
+        self._rescale()                             # same zoom, the new sheet from its top
+        if to_foot:
+            self.y = max(0.0, self.scaled.height - H)
+            self._clamp()
+        return True
+
+    @property
+    def pages(self) -> int:
+        return len(self.doc) if self.doc is not None else 1
 
     def _centre(self) -> tuple:
         return ((self.x + W / 2) / self.scaled.width, (self.y + H / 2) / self.scaled.height)
@@ -129,6 +163,8 @@ class View:
     def scroll(self, direction: str, dt: float, held_for: float) -> bool:
         """Held `direction` for `held_for` seconds moves faster the longer it is held.
         True when it actually moved."""
+        if direction == "up" and self.y <= 0.0 and self._turn(-1, to_foot=True):
+            return True                             # off the top of a sheet: the foot of the one before
         step = (SCROLL_SLOW + (SCROLL_FAST - SCROLL_SLOW) * min(1.0, held_for / SCROLL_RAMP_S)) * dt
         before = (self.x, self.y)
         if direction == "up":
@@ -145,13 +181,16 @@ class View:
     def page_on(self) -> bool:
         """A screenful on, a little of the last one kept: reading, not scrolling. At the
         foot of a picture wider than the screen, the next column from the top."""
-        before = (self.x, self.y)
-        if self.y >= self.scaled.height - H - 1 and self.x < self.scaled.width - W:
-            self.x, self.y = self.x + W - PAGE_OVERLAP, 0.0
+        before = (self.index, self.x, self.y)
+        if self.y >= self.scaled.height - H - 1:
+            if self.x < self.scaled.width - W:
+                self.x, self.y = self.x + W - PAGE_OVERLAP, 0.0
+            else:
+                self._turn(1)                       # the foot of this sheet: on to the next one
         else:
             self.y += H - PAGE_OVERLAP
         self._clamp()
-        return (self.x, self.y) != before
+        return (self.index, self.x, self.y) != before
 
     def signature(self, clock: float) -> tuple:
         """What a drawn frame depends on."""
@@ -204,5 +243,7 @@ def _hint(pen, view: View, font) -> None:
         pen.rectangle((0, 0, W, 48), fill=INK)
         pen.text((24, 11), text, font=small, fill=PAPER)
     keys = T("方向鍵 捲動   A 下一頁   X 大小   B 關閉") + "   " + T(view.zoom_name)
+    if view.pages > 1:
+        keys += f"   {view.index + 1}/{view.pages}"
     pen.rectangle((0, H - 48, W, H), fill=INK)
     pen.text(((W - small.getlength(keys)) / 2, H - 37), keys, font=small, fill=DIM)

@@ -1,0 +1,25 @@
+{
+  "description": "Show a document on the Brick's Muse screen, full screen, for the owner to scroll and read. Send the words themselves: the Brick typesets them in milliseconds with the screen's own font. Use this for anything longer than a few lines (a report, a summary, a note, a page you read for the owner, the contents of a Google Doc) instead of drawing a picture of it, which is far slower and no easier to read. For a short message use brick.show instead.",
+  "required": {
+    "text": {
+      "type": "string",
+      "description": "The document, as Markdown or plain text, in Traditional Chinese for the owner. Understood: # ## ### headings, - and 1. lists, > quotes, --- rules, ``` code fences, and | tables. **bold**, `code` and [links](url) are flattened, because the Brick has one typeface. Up to 60000 characters; past that send the part that matters most."
+    }
+  },
+  "optional": {
+    "title": {
+      "type": "string",
+      "description": "A short heading for the document, shown while it opens."
+    },
+    "notify": {
+      "type": "boolean",
+      "description": "false to skip the blink and buzz when the screen is closed. Default true."
+    }
+  },
+  "exec": [
+    "/mnt/UDISK/brick-muse/python/bin/python3",
+    "/mnt/UDISK/brick-muse/brick_cmd.py",
+    "page"
+  ],
+  "timeout_ms": 20000
+}

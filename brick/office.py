@@ -30,6 +30,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw, ImageOps
 
 from i18n import T
+import doctext
 import floating_2048
 import viewer
 
@@ -210,7 +211,8 @@ class Office:
         self.image_path = None          # the file it came from: A opens it over the whole screen
         self.image_caption = ""         # what was said with it, shown as the viewer's heading
         self.viewer = None              # viewer.View: that picture being read, filling the screen
-        self.viewer_loading = None      # (path, caption) waiting to be read in: a big one takes a second or two
+        self.viewer_loading = None      # (kind, what, caption) waiting: reading a big picture, or
+                                        # laying out a long document, holds this thread for a moment
         self._loading_drawn = False
         self._held_since = None         # when the direction held now was first held (the viewer's scrolling)
         self._held_dir = None
@@ -737,19 +739,31 @@ class Office:
         """The picture Niki sent, filling the screen, to scroll and zoom. Reading in a big
         one takes a second or two and holds this thread, so the screen says so first:
         `tick` loads it on the frame after the notice has gone out."""
-        self.viewer_loading = (self.image_path, self.image_caption)
+        self.viewer_loading = ("picture", self.image_path, self.image_caption)
         self._loading_drawn = False
         self.image, self._dirty_all, self._held_since = None, True, None
 
+    def show_document(self, text: str, caption: str = "") -> None:
+        """Markdown or plain text, typeset here and read full screen. Nothing is asked
+        of Muse and nothing is drawn on her side: a note already on the Brick opens as
+        fast as the button is pressed."""
+        self.viewer_loading = ("text", str(text or ""), caption)
+        self._loading_drawn = False
+        self.image, self.image_path = None, None
+        self.menu, self.pages = None, []
+        self._dirty_all, self._last_signature, self._held_since = True, None, None
+
     def _load_viewer(self) -> None:
-        path, caption = self.viewer_loading
+        kind, what, caption = self.viewer_loading
         self.viewer_loading, self._loading_drawn = None, False
         try:
-            view = viewer.load(path, caption)
+            view = (viewer.document(doctext.render(what, self.font, caption), caption) if kind == "text"
+                    else viewer.load(what, caption))
         except Exception as err:                        # gone, truncated, too big, or not a picture
             self.image_path, self.image_caption = None, ""
             self._dirty_all, self._last_signature = True, None
-            self.say("系統", T("這張圖打不開:{0}").format(str(err)[:80]))
+            self.say("系統", T("這張圖打不開:{0}").format(str(err)[:80]) if kind == "picture"
+                     else T("這份文件排不出來:{0}").format(str(err)[:80]))
             return
         view.shown_at = self.clock
         self.viewer, self._dirty_all, self._held_since = view, True, None
@@ -1205,11 +1219,16 @@ class Office:
 
     def _open_cabinet_item(self, item: dict) -> None:
         """One file in the cabinet: its summary here, the whole of it from Niki or in the Muse app."""
-        if item["key"].lower().endswith(".md"):     # a note: just read it
-            text = self.hooks.cabinet_text(item) or item["summary"]
-            self.say("檔案", f"【{item['title']}】\n{text or '這份筆記還是空的。'}")
+        if item["key"].lower().endswith(".md"):     # a note: its text is already here, so it opens at once
+            text = self.hooks.cabinet_text(item)
+            if text:
+                self.show_document(text, item["title"])
+            else:
+                self.say("檔案", f"【{item['title']}】\n{item['summary'] or '這份筆記還是空的。'}")
             return
-        actions = [("看摘要", "summary"), ("在 Brick 上看", "view"), ("請NIKI顯示全文", "read")]
+        # "See it here" now asks Muse only for the words, which the Brick sets itself, so
+        # the old "have Niki show the whole of it" was the same button twice over.
+        actions = [("在 Brick 上看", "view"), ("看摘要", "summary")]
         actions.append(("用手機開(QR 碼)", "open") if item.get("url") else ("要在哪裡開?", "where"))
         actions.append(("返回", "back"))
 
@@ -1221,8 +1240,6 @@ class Office:
                 self.hooks.view_here(f"檔案櫃裡 key 是「{item['key']}」、標題是「{item['title']}」的檔案",
                                      T("在 Brick 上看「{0}」").format(item["title"]))
                 self.say("Niki", T("好,我排好版就顯示在這裡。").strip())
-            elif action == "read":
-                self.hooks.cabinet_read(item)
             elif action == "open":
                 self.hooks.open_output({"title": item["title"], "url": item["url"]})
             elif action == "where":
@@ -1348,7 +1365,8 @@ class Office:
                    else "reading (full screen)" if self.pages and self.full
                    else "message" if self.pages
                    else "playing 2048 (a window over the room)" if self.game
-                   else "a picture (full screen)" if self.viewer is not None else "room")
+                   else ("a document (full screen)" if self.viewer.doc is not None else "a picture (full screen)")
+                   if self.viewer is not None else "room")
         idle = self.clock - self.last_input
         return {"niki": {"x": self.x, "y": self.y, "facing": self.facing, "at": at, "at_name": at_name,
                          "moved_by": ("you" if self.route and self.sent_by_muse

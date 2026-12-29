@@ -166,8 +166,9 @@ approval raises its hand (approvals themselves are given in the Muse app).
 
 **Filing cabinet — your projects.** Every task is a project folder, the same
 one you see in the Muse app: `quest.md` (the task), `research.md`, `log.md`,
-`summary.md`, and finished files in `Result/`. Notes open and read directly on
-the Brick; documents, sheets and slides show a QR code to open on your phone.
+`summary.md`, and finished files in `Result/`. A note is typeset and read full
+screen on the Brick the moment you pick it; a document, sheet or slide can be
+asked for with *See it here*, or opened on your phone with a QR code.
 A project can be sent back to a desk for more work (*Ask … to revise again*);
 while it is out on a desk it is marked as being worked on and cannot go to a
 second desk.
@@ -210,22 +211,33 @@ Brick's screen. The sofa is for small talk.
 
 ![2048 in a window over the office](docs/screenshots/2048.png)
 
-**Pictures and documents.** When your Muse sends a picture (`brick.image`) a
-small preview sits over the room; press **A** and it fills the screen, to read.
-The d-pad or stick scrolls and speeds up as you hold it, **A** jumps a screenful
-on, **X** cycles whole page / full width / closer, **B** closes. So anything
-your Muse can render — a page of a document, a chart, a web page — is readable
-on the Brick: ask it to render around 1200-2000 pixels wide. The picture is
-bounded on the way in (at most 8 megapixels; over 30 is refused) so that reading
-one never crowds out the Muse connection.
+**Documents.** The Brick typesets documents itself. Your Muse sends the words
+with `brick.page` — Markdown, so headings, lists, quotes, tables and code all
+survive — and the Brick lays them out with the screen's own font and opens them
+full screen. On the device that is about 400 ms for a 60,000-character report,
+against the tens of seconds it takes an agent to write code, draw a PNG and
+send it back. Long documents become a run of sheets, and only the sheet you are
+on is drawn, so a forty-page report costs what one page costs (the whole daemon
+peaks around 90 MB).
 
 ![A document page filling the screen](docs/screenshots/viewer.png)
 
-The cabinet and a task's results use the same viewer: pick one and choose
-**See it here**, and your Muse lays it out as a picture and sends it. A result
-that is already a picture on the Brick opens straight away, without asking.
-**Open on phone (QR code)** is still there for anything you would rather read
-on a real browser.
+The d-pad or stick scrolls and speeds up as you hold it, **A** jumps a screenful
+on and turns the sheet at the foot of one, **↑** off the top goes back, **X**
+cycles whole page / full width / closer, **B** closes.
+
+A `.md` note in the cabinet is already stored on the Brick, so it opens the
+moment you press the button, with nothing asked of your Muse at all. For
+anything else, pick it and choose **See it here**: your Muse sends the text and
+the Brick sets it. **Open on phone (QR code)** is still there for anything you
+would rather read in a real browser.
+
+**Pictures.** When your Muse sends a picture (`brick.image`) a small preview
+sits over the room; press **A** and it fills the screen, with the same keys. Ask
+it to render around 1200-2000 pixels wide. The picture is bounded on the way in
+(at most 8 megapixels; over 30 is refused) so that reading one never crowds out
+the Muse connection. A task result that is already a picture on the Brick opens
+straight away, without asking.
 
 ### Settings and the Muse link
 
