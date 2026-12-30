@@ -2701,7 +2701,7 @@ class Hooks:
         self.listen_now("redo", doc_id)
 
     def view_here(self, what: str, label: str) -> None:
-        """Ask Muse to lay `what` out as a picture and show it on the Brick."""
+        """Ask Muse for the words of `what`; the Brick sets them itself (doctext)."""
         threading.Thread(target=say, args=(VIEW_PROMPT.format(what=what), label), daemon=True).start()
 
     def arm_dictation(self) -> None:
