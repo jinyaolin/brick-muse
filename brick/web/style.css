@@ -108,6 +108,25 @@ body { display: flex; flex-direction: column; }
 .msg.them { background: var(--sunk); }
 .msg.me { background: #e7ecf6; margin-left: auto; }
 .msg.on { outline: 3px solid var(--focus); }
+/* A message is a row the d-pad lands on -- but it still has to look like a message, so the
+   focus is an outline around it rather than the focus colour a menu row takes. */
+.msg.row { display: block; padding: 12px 16px; border: 2px solid transparent; }
+.msg.row.on { background: var(--sunk); color: inherit; border-color: transparent; }
+.msg.row.me.on { background: #e7ecf6; }
+.msg.row.on .who { color: var(--quiet); }
+.msg .who b { color: var(--accent); font-weight: 600; }
+
+/* -- a picture Muse sent ---------------------------------------------------- */
+/* Fitted at first, so the first sight of it is the whole thing; A gives it its own size and
+   the d-pad moves around it. The box scrolls, not the view: the d-pad has to move sideways
+   too, and there is nothing to drag with. */
+
+.shot { height: 100%; display: flex; align-items: center; justify-content: center;
+        overflow: hidden; }
+.shot img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.shot.near { display: block; overflow: auto; }
+.shot.near img { max-width: none; max-height: none; }
+.shot::-webkit-scrollbar { width: 0; height: 0; }
 
 /* -- a document, set by the browser itself --------------------------------- */
 

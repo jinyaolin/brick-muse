@@ -1,0 +1,14 @@
+{
+  "cases": [
+    {
+      "params": {},
+      "ok": false
+    },
+    {
+      "params": {
+        "text": "   "
+      },
+      "ok": false
+    }
+  ]
+}

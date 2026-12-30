@@ -125,7 +125,7 @@ function index() {
 function messages() {
   return {
     where: T("訊息"),
-    hints: [["↑↓", T("捲動")], ["A", T("回到最新")]],
+    hints: [["↑↓", T("選擇")], ["A", T("打開")], ["B", T("返回")]],
     async render(into) {
       const got = await brick.get("messages", {limit: 60});
       into.innerHTML = "";
@@ -134,24 +134,25 @@ function messages() {
         this.box = null;
         return;
       }
+      /* Every message is a row the d-pad lands on. There is no pointer here, so a document
+       * or a picture that is only clickable is one nobody on the Brick can open. */
+      const box = document.createElement("div");
+      box.className = "list";
       for (const m of got.messages) {
         const mine = m.role === "owner" || m.role === "me";
+        const carries = m.document ? T("文件") : m.image ? T("圖片") : "";
         const node = document.createElement("div");
-        node.className = "msg " + (mine ? "me" : "them");
-        node.innerHTML = `<div class="who">${esc(m.title || (mine ? T("我") : "NIKI"))} · ${esc(brick.when(m.time))}</div>`
-          + `<div class="text">${esc(m.text || "")}</div>`;
-        if (m.document) node.onclick = () => openDocument(m.title || T("文件"), m.document);
-        into.appendChild(node);
+        node.className = "row msg " + (mine ? "me" : "them");
+        node.tabIndex = -1;
+        node.innerHTML = `<div class="who">${esc(m.title || (mine ? T("我") : "NIKI"))} · ${esc(brick.when(m.time))}`
+          + (carries ? ` · <b>${esc(carries)}</b>` : "")
+          + `</div><div class="text">${esc(m.text || "")}</div>`;
+        node.onclick = () => openMessage(m);
+        box.appendChild(node);
       }
-      into.scrollTop = into.scrollHeight;
-      this.box = null;                     /* the list scrolls; nothing here is chosen */
-    },
-    key(name) {
-      const view = document.getElementById("view");
-      if (name === "up") { view.scrollTop -= 220; return true; }
-      if (name === "down") { view.scrollTop += 220; return true; }
-      if (name === "a") { view.scrollTop = view.scrollHeight; return true; }
-      return false;
+      into.appendChild(box);
+      this.box = box;
+      this.at = got.messages.length - 1;    /* the newest, which is what came for */
     },
   };
 }
@@ -221,6 +222,11 @@ function project(name, items) {
   };
 }
 
+/* One entry of the cabinet, opened the way its kind wants to be. */
+function openCabinetItem(item) {
+  return isNote(item) ? openNote(item) : brick.go(file(item));
+}
+
 /* A note is already on the Brick, so it opens the moment the button is pressed. */
 async function openNote(item) {
   const {text} = await brick.post("cabinet", {action: "text", item});
@@ -275,6 +281,49 @@ async function openDocument(title, path) {
   /* a document Muse sent with brick.page, kept on the Brick under state/pages/ */
   const got = await brick.get("document", {path}).catch(() => ({text: ""}));
   if (got.text) brick.go(document_(title, got.text));
+}
+
+/* A picture Muse sent with brick.image. It arrives fitted to the screen, so the first
+ * sight of it is the whole thing; A looks closer, and then the d-pad moves around it. */
+function picture(title, path) {
+  let close = false;
+  return {
+    where: title || T("圖片"),
+    hints: [["A", T("放大")], ["B", T("關閉")]],
+    async render(into) {
+      into.innerHTML = `<div class="shot${close ? " near" : ""}">`
+        + `<img src="/app/picture?path=${encodeURIComponent(path)}" alt="">`
+        + `<p class="empty" hidden>${esc(T("這張圖不見了。"))}</p></div>`;
+      const image = into.querySelector("img");
+      image.onerror = () => {
+        image.hidden = true;
+        into.querySelector(".empty").hidden = false;
+      };
+      into.scrollTop = 0;
+      this.box = null;
+    },
+    key(name) {
+      if (name === "a") {                    /* fitted, or life size and moved around */
+        close = !close;
+        this.render(document.getElementById("view"));
+        return true;
+      }
+      const shot = document.querySelector(".shot");
+      if (!close || !shot) return false;     /* fitted: the whole picture is already there */
+      if (name === "up") { shot.scrollTop -= 160; return true; }
+      if (name === "down") { shot.scrollTop += 160; return true; }
+      if (name === "left") { shot.scrollLeft -= 160; return true; }
+      if (name === "right") { shot.scrollLeft += 160; return true; }
+      return false;
+    },
+  };
+}
+
+/* Whatever a message carries, opened: a document, a picture, or nothing at all. */
+function openMessage(m) {
+  if (m.document) { openDocument(m.title || T("文件"), m.document); return true; }
+  if (m.image) { brick.go(picture(m.title, m.image)); return true; }
+  return false;
 }
 
 /* -- tasks ----------------------------------------------------------------- */
@@ -377,5 +426,6 @@ function languageList(got) {
   };
 }
 
-return {index, messages, cabinet, tasks, settings, simple, document: document_, markdown};
+return {index, messages, cabinet, tasks, settings, simple, document: document_, markdown,
+        picture, openMessage, openCabinetItem};
 })();

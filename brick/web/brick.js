@@ -205,6 +205,20 @@ async function show(screen, returning) {
   screen.focusAgain = () => { if (screen.box) focusIn(screen.box, screen.at || 0); };
   screen.focusAgain();
   paintHint(screen);
+  here({showing: screen.bare ? "room" : (screen.where || "")});
+}
+
+/* What the owner is looking at, told to brickd so that Muse can be told in turn ("Niki is
+ * standing by the TV"). The room is drawn here now, so nobody else knows. Sent when it
+ * settles rather than on every step: walking past three desks is not three things to say. */
+let hereIs = {station: "", name: "", showing: ""}, hereOut = 0;
+
+function here(part) {
+  const next = {...hereIs, ...part};
+  if (next.station === hereIs.station && next.showing === hereIs.showing) return;
+  hereIs = next;
+  clearTimeout(hereOut);
+  hereOut = setTimeout(() => post("here", hereIs).catch(() => {}), 400);
 }
 
 function paintHint(screen) {
@@ -328,5 +342,5 @@ async function start() {
 }
 
 return {get, post, T, onState, state: () => state, go, back, replace, show,
-        row, list, esc, when, flash, onLine, start, focusIn, move};
+        row, list, esc, when, flash, onLine, start, focusIn, move, here};
 })();

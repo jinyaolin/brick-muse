@@ -113,12 +113,16 @@ function office() {
          * them appeared on the very tile she is on, in which case she walks out of her. */
         const others = cloneSolids(plan);
         const body = bodyAt(niki.x, niki.y, plan);
-        walk(dt, held, niki, others.some(o => overlaps(body, o)) ? solid : solid.concat(others), plan);
+        const blocking = others.some(o => overlaps(body, o)) ? solid : solid.concat(others);
+        errand(niki, plan, blocking);     /* Muse may have sent her somewhere */
+        walk(dt, held, niki, blocking, plan);
         const found = nearest(niki, plan);
         if (found !== near) {
           near = found;
           sayNothing();                   /* walking away ends what she was saying */
           setLine(near);
+          /* Muse is told where she is standing, as it always was. */
+          brick.here({station: (near && near.id) || "", name: (near && T(near.name)) || ""});
         }
         draw(paint, plan, niki, near);
         /* The seconds climb while she listens or talks, and a notice has to stop being shown. */
@@ -394,7 +398,16 @@ function heardFromMuse(message) {
   if (!message || !message.time || message.time <= heard) return;
   const first = !heard;
   heard = message.time;
-  if (first || message.role === "owner" || message.role === "me" || !message.text) return;
+  if (first || message.role === "owner" || message.role === "me") return;
+  /* A document (brick.page) or a picture (brick.image) opens where it stands, the way it
+   * did on the Brick's own screen -- its title alone, said in the room, would only be a
+   * cue to go and look for it. Its words are said too, for when it is closed again. */
+  if (message.document || message.image) {
+    say(T(message.text || message.title || ""), true);
+    screens.openMessage(message);
+    return;
+  }
+  if (!message.text) return;
   say(message.text, true);
 }
 
@@ -408,7 +421,85 @@ function holdFor(name, release) {
   holding.set(name, setTimeout(release, 900));
 }
 
+/* -- an errand from Muse (brick.niki) --------------------------------------- */
+/* Muse can walk her over to something and give her a word to say over her head. She takes
+ * herself there: the owner's own button always wins, so a route is dropped the moment they
+ * take over -- it is her going somewhere, not the controls being taken away. */
+
+const EMOTE_S = 5;
+
+let route = [];             /* tiles still to walk through */
+let errandAt = 0;           /* the errand already taken, by its stamp */
+let emote = "", emoteUntil = 0;
+
+function errand(niki, plan, solid) {
+  const told = brick.state().niki;
+  if (!told || !told.at || told.at <= errandAt) return;
+  errandAt = told.at;
+  if (told.emote) { emote = told.emote; emoteUntil = Date.now() + EMOTE_S * 1000; }
+  route = [];
+  if (!told.go) return;
+  const station = plan.stations.find(s => s.id === told.go);
+  if (station) route = routeTo(niki, station, plan, solid);
+}
+
+/* The way there, as whole tiles. The room is 16x8, so the plainest search finds it: a step
+ * at a time outwards from where she is, keeping only tiles her own drawing fits on. */
+function routeTo(niki, station, plan, solid) {
+  const free = (x, y) => {
+    if (x < 0 || y < 1 || x >= plan.cols || y >= plan.rows) return false;
+    const body = bodyAt(x, y, plan);
+    return !solid.some(thing => overlaps(body, thing));
+  };
+  const goal = new Set();
+  for (const [sx, sy] of station.tiles)
+    for (const [dx, dy] of [[0, 1], [0, -1], [-1, 0], [1, 0]])
+      if (free(sx + dx, sy + dy)) goal.add((sx + dx) + "," + (sy + dy));
+  if (!goal.size) return [];
+  const from = Math.round(niki.x) + "," + Math.round(niki.y);
+  const back = new Map([[from, null]]);
+  const queue = [from];
+  while (queue.length) {
+    const here = queue.shift();
+    if (goal.has(here)) {
+      const path = [];
+      for (let at = here; at; at = back.get(at))
+        path.unshift(at.split(",").map(Number));
+      return path.slice(1);
+    }
+    const [x, y] = here.split(",").map(Number);
+    for (const [dx, dy] of [[0, 1], [0, -1], [-1, 0], [1, 0]]) {
+      const next = (x + dx) + "," + (y + dy);
+      if (back.has(next) || !free(x + dx, y + dy)) continue;
+      back.set(next, here);
+      queue.push(next);
+    }
+  }
+  return [];
+}
+
+/* One step of a route: she walks to the next tile and takes the one after it. */
+function walkRoute(dt, niki, plan) {
+  const [tx, ty] = route[0];
+  const step = SPEED * dt;
+  const dx = tx - niki.x, dy = ty - niki.y;
+  if (Math.hypot(dx, dy) <= step) {
+    niki.x = tx;
+    niki.y = ty;
+    route.shift();
+  } else {
+    niki.facing = Math.abs(dx) >= Math.abs(dy) ? (dx < 0 ? "left" : "right")
+                                               : (dy < 0 ? "up" : "down");
+    niki.x += (dx / Math.hypot(dx, dy)) * step;
+    niki.y += (dy / Math.hypot(dx, dy)) * step;
+  }
+  const now = performance.now() / 1000;
+  if (now - niki.stepAt > STEP_S) { niki.frame ^= 1; niki.stepAt = now; }
+}
+
 function walk(dt, held, niki, solid, plan) {
+  if (held) route = [];             /* the owner took over: she stops being sent */
+  if (!held && route.length) { walkRoute(dt, niki, plan); return; }
   if (!held) { niki.frame = 0; return; }
   const by = {up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0]}[held];
   niki.facing = held;
@@ -431,6 +522,27 @@ function slide(niki, dx, dy, solid, plan) {
   niki.y = y;
 }
 
+/* One of her other selves, as something to walk up to and press A on. Kept by her question,
+ * so that standing beside her is one thing and not a new one on every frame: the room reacts
+ * to what is within reach changing, and a fresh object each time would be a change each time. */
+const asStations = new Map();
+
+function asStation(clone) {
+  const mark = clone.key + "\n" + clone.question;
+  if (!asStations.has(mark)) {
+    asStations.clear();                 /* only the one she is beside matters */
+    asStations.set(mark, {
+      id: "", name: clone.label || T("分身"), tiles: [clone.tile], asking: clone,
+      question: clone.question,
+      menu: clone.options.map((option, i) => ({label: option, answer: i})),
+    });
+  }
+  const station = asStations.get(mark);
+  station.tiles = [clone.tile];
+  station.asking = clone;
+  return station;
+}
+
 /* What she could reach out and touch: the thing her own drawing is nearly against. */
 function nearest(niki, plan) {
   const body = bodyAt(niki.x, niki.y, plan), t = plan.tile, whole = [0, 0, t, t];
@@ -440,6 +552,14 @@ function nearest(niki, plan) {
     const away = gap(body, {x0: tx + box[0] / t, y0: ty + box[1] / t,
                             x1: tx + box[2] / t, y1: ty + box[3] / t});
     if (away < bestAway) { bestAway = away; best = s; }
+  }
+  /* One of her other selves with a question for the owner is something to walk up to as
+   * well: the question waits with the task rather than cutting into what is on screen. */
+  for (const clone of brick.state().clones || []) {
+    if (!clone.question) continue;
+    const [cx, cy] = clone.tile;
+    const away = gap(body, bodyAt(cx, cy, plan));
+    if (away < bestAway) { bestAway = away; best = asStation(clone); }
   }
   return best;
 }
@@ -504,6 +624,9 @@ function draw(paint, plan, niki, near) {
 
   blit(paint, sprite(`niki-${niki.facing}-${niki.frame}-0`),
        Math.round(niki.x * t), Math.round(niki.y * t));
+  /* A word Muse gave her to say over her head (brick.niki), for a few seconds. */
+  if (emote && Date.now() < emoteUntil)
+    bubble(paint, plan, Math.round(niki.x * t), Math.round(niki.y * t), emote);
 
   /* While she listens, and all through a call, she comes forward, large. */
   if (voice || calling()) {
@@ -586,7 +709,8 @@ function openStation(station) {
     where: T(station.name),
     hints: [["A", T("選擇")], ["B", T("返回")]],
     async render(into) {
-      into.innerHTML = "";
+      /* One of her selves holding a question says it here, over her own answers. */
+      into.innerHTML = station.question ? `<p class="lead">${brick.esc(station.question)}</p>` : "";
       const rows = (station.menu || []).map(item => brick.row({
         tint: "#4a5c84", name: T(item.label),
         go: () => chooseMenu(station, item),
@@ -633,6 +757,13 @@ const ACTIONS = {
 };
 
 async function chooseMenu(station, item) {
+  /* Walking over to the one of her who has a question: the menu is its own answers. */
+  if (station.asking) {
+    await brick.post("say", {action: "answer", worker: station.asking.key, index: item.answer})
+      .catch(() => {});
+    await sayInRoom(T("好。"));
+    return;
+  }
   if (item.prompt) {
     await brick.post("say", {action: "ask", prompt: item.prompt, label: T(item.label)});
     await sayInRoom(T("好,我想一下。"));

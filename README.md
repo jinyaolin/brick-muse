@@ -316,11 +316,20 @@ Then remove the device in the Muse app.
 - `pull.sh` — brings Muse's version of the software back into `brick/`; the
   record goes to `muse-changes/`.
 - `brick/` — what is installed on the Brick:
-  - `brickd.py` — the local API (127.0.0.1:8377) and the Muse screen (Pillow,
-    straight to the framebuffer).
-  - `office.py` — the office: rooms and menus are data (`DEFAULT_OFFICE`, can
-    be overridden with `office.json`); Muse adds its own menu entries with
-    `brick.office_menu`.
+  - `brickd.py` — the local API (127.0.0.1:8377), the back end of the page the
+    Muse screen is (`/app/`), and what is left of the Brick's own screen
+    (messages and `brick.ask`, drawn straight to the framebuffer: what there is
+    with no browser, and what a video is watched over).
+  - `web/` — **the Muse screen itself**: a page, opened by the Muse app in the
+    Brick's menu with the WPE browser, which draws through DRM/KMS on the GPU
+    and so cannot share /dev/fb0. The office is here: walk Niki up to a piece of
+    furniture for its menu, hold X or Y to speak, tap Y twice for a call. No
+    build step; edit and deploy.
+  - `office.py` — the room's pixel art and layout: the furniture, Niki, her
+    helpers, the face that comes forward during a call, and the room and menus
+    as data (`DEFAULT_OFFICE`, can be overridden with `office.json`; Muse adds
+    its own menu entries with `brick.office_menu`). brickd hands the page each
+    piece as a PNG (`/app/sprite/...`), so there is one drawing of the room.
   - `i18n.py`, `lang/` — the screen's texts in other languages.
   - `brick_cmd.py`, `commands.d/brick.*.json` — the commands Muse can call; all
     of them go to the local API.

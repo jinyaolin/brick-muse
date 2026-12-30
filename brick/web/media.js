@@ -203,15 +203,39 @@ let listOpen = false;       /* one of these lists is the screen: replace it, do 
 function watchForFinds() {
   let seenTv = (brick.state().tv || {}).found || 0;
   let seenSongs = (brick.state().music || {}).found || 0;
+  let seenFiles = (brick.state().cabinet || {}).found || 0;
   brick.onState(now => {
-    const tv = now.tv || {}, song = now.music || {};
+    const tv = now.tv || {}, song = now.music || {}, files = now.cabinet || {};
     const freshTv = (tv.found || 0) > seenTv, freshSongs = (song.found || 0) > seenSongs;
+    const freshFiles = (files.found || 0) > seenFiles;
     seenTv = Math.max(seenTv, tv.found || 0);
     seenSongs = Math.max(seenSongs, song.found || 0);
+    seenFiles = Math.max(seenFiles, files.found || 0);
     const screen = freshTv && tv.results ? results()
-                 : freshSongs && song.results ? songs() : null;
+                 : freshSongs && song.results ? songs()
+                 : freshFiles && files.results ? picked() : null;
     if (screen) (listOpen ? brick.replace : brick.go)(screen);
   });
+}
+
+/* The few files Muse picked out of the cabinet for the owner (brick.cabinet show). */
+function picked() {
+  return {
+    where: T("找到的檔案"),
+    hints: [["A", T("打開")], ["B", T("返回")]],
+    async render(into) {
+      const got = await brick.get("cabinet");
+      into.innerHTML = "";
+      listOpen = true;
+      const rows = (got.found || []).map(item => brick.row({
+        tint: "#4a5c84", name: item.title, under: item.summary || "",
+        go: () => screens.openCabinetItem(item),
+      }));
+      rows.push(brick.row({tint: "#9a9ead", name: T("返回"), go: () => brick.back()}));
+      this.box = brick.list(into, rows);
+    },
+    leave() { listOpen = false; },
+  };
 }
 
 return {jukebox, volume, songs, results, history, watchForFinds};

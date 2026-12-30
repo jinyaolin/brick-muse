@@ -16,14 +16,22 @@ Muse commands (brick_cmd.py) and the Muse app's launcher are its clients.
     POST /doc/add {title, body}, GET /doc/list, POST /doc/update {id, status?, result?}
                                                   the filing cabinet's documents (tasks for Muse)
     POST /office/menu {station, label, prompt?, remove?}  add or remove one of Muse's own menu items
-    POST /ui/run                                  open the Muse screen; returns when it is closed
+    POST /ui/run                                  open the Brick's own screen; returns when it is closed
     POST /ui/close                                close it, as the B button does
 
-The Muse screen has two views, switched with SELECT: the office (office.py,
-a small room the owner walks Niki around in) and the conversation history.
-Both are drawn straight to the framebuffer with Pillow, and only while
-the Muse app is open (the stock menu and games own the display otherwise).
-While it is closed, a new message blinks the LEDs and buzzes instead.
+The Muse screen is a page in a browser. `web/` is served under /app/ and the
+data it needs under /app/api/; the Muse app in the Brick's menu runs the WPE
+browser on it, which draws through DRM/KMS on the GPU. The room the owner
+walks Niki around is drawn there, from this daemon's own pixel art (office.py,
+handed over a piece at a time as PNGs) so that there is one drawing of it.
+
+What is left of the Brick's own screen -- Pillow straight to /dev/fb0 -- is the
+messages as they arrive and a question from Muse to answer. It is what there is
+with no browser installed, and what a video is watched over. Both of us are
+handed every button by evdev, so this daemon keeps its hands off them while the
+browser has the display (`browser_has_screen`).
+
+While nobody is looking at either, a new message blinks the LEDs and buzzes.
 """
 
 from __future__ import annotations
@@ -146,7 +154,7 @@ PROJECT_COPIES = STATE / "projects"     # the notes of each project, copied here
 FOLDERS = STATE / "folders"         # one directory per task folder, for its files
 PAGES = STATE / "pages"             # documents Muse sent to be read here (brick.page), the last few kept
 PAGES_KEPT = 5
-MAX_PAGE_CHARS = 60_000             # what doctext lays out; past this she is told to send the heart of it
+MAX_PAGE_CHARS = 60_000             # a document the page lays out; past this, the heart of it
 MAX_DOCS = 40
 TASK_WAIT_S = 600                   # how long a task's first answer is waited for
 PORT = 8377
@@ -169,7 +177,11 @@ UI_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript",
             ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2",
             ".ttf": "font/ttf", ".ico": "image/x-icon", ".txt": "text/plain"}
 UI_EVENT_HZ = 4.0                   # how often the event stream looks for a change
-UI_HEARTBEAT_S = 15.0               # a comment line, so a quiet stream is not taken for a dead one
+# A comment line now and then, so a quiet stream is not taken for a dead one -- and, the
+# other way round, so a stream whose page has gone is found out quickly. That matters now
+# that the page is the interface: while it counts as being in front, a message arriving
+# goes to it instead of blinking the light, and nobody is there to read it.
+UI_HEARTBEAT_S = 3.0
 KEYS_KEPT = 200                     # the last keys the page was handed (/app/api/keys, a bench)
 _keys_seen: list[dict] = []
 _keys_lock = threading.Lock()
@@ -1140,7 +1152,7 @@ class TV:
         self._remember(watched)
         log("TV: player ended")
         if self.last_error and getattr(screen, "office", None):
-            screen.office.say("系統", f"電視播不出來:{self.last_error}")
+            notice(f"電視播不出來:{self.last_error}")
         screen.invalidate()
 
     # -- A choice of videos, over the one that is playing -------------------------
@@ -1470,14 +1482,10 @@ def tv_command(body: dict) -> dict:
         return {"ok": True}
     if action == "search":
         results = tv.search(str(body.get("query") or ""))
-        office = getattr(screen, "office", None)
-        if screen.foreground and tv.on_screen and results:
+        if tv.on_screen and results:
             tv.open_menu(results)               # over the video that is playing
-        elif screen.foreground and office is not None:
-            with screen.lock:
-                office.show_tv_results()
-        # The page in the browser is a screen too: it watches for `tv.found` to change and
-        # puts the list up itself, the way the office opens its menu.
+        # Otherwise the page puts the list up: it watches `tv.found` for a search landing,
+        # the way the office used to open its menu.
         return {"ok": True, "shown_on_screen": looking(), "results": results,
                 "note": "the owner picks one on the Brick; do not start one yourself"}
     if action == "play":
@@ -1514,13 +1522,9 @@ def jukebox_command(body: dict) -> dict:
         songs = music.search(str(body.get("query") or ""))
         if not songs:
             raise ValueError("nothing found for that on YouTube")
-        office = getattr(screen, "office", None)
         if action == "song":                # asked for by name: the first one, the rest follow it
             threading.Thread(target=hooks.music_play, args=(0, songs), daemon=True).start()
             return {"ok": True, "playing": songs[0]["title"], "then": len(songs) - 1}
-        if screen.foreground and office is not None and not tv.on_screen:
-            with screen.lock:
-                office.show_songs()
         return {"ok": True, "shown_on_screen": looking(), "results": songs,
                 "note": "the owner picks one on the Brick; do not start one yourself"}
     if action == "play":
@@ -1960,6 +1964,15 @@ FIND_PROMPT = (
     "把它們列在我的 Brick 上讓我選;key 要用檔案櫃目錄裡的那一個,目錄裡沒有就先用 action sync 更新目錄。"
     "完全找不到就直接回覆一句話告訴我。回覆只要一句話。")
 
+def keep_picture(picture, name: str) -> str:
+    """A picture the Brick drew itself (a QR code), written where a message can carry it.
+    One per name: the next QR code takes the place of the last."""
+    PAGES.mkdir(parents=True, exist_ok=True)
+    path = PAGES / f"{name}.png"
+    picture.save(path)
+    return str(path)
+
+
 def keep_page(text: str, title: str) -> str:
     """A document Muse sent, kept on the Brick so it survives a closed screen and can
     be opened again from the message history. Only the last few are kept: they are
@@ -2007,6 +2020,10 @@ class Cabinet:
         self.lock = threading.Lock()
         self.items: list = []
         self.synced = 0.0
+        # What Muse last picked out for the owner to look at (brick.cabinet show), and when:
+        # the page watches the stamp and puts the list up, as the office opened its menu.
+        self.found: list = []
+        self.found_at = 0.0
         try:
             saved = json.loads(CABINET_FILE.read_text(encoding="utf-8"))
             self.items, self.synced = list(saved.get("items") or []), float(saved.get("synced") or 0)
@@ -2318,12 +2335,9 @@ def cabinet_command(body: dict) -> dict:
         return cabinet.note(body.get("project"), body.get("name"), body.get("text"), bool(body.get("append")))
     if action == "show":
         found = cabinet.pick(body.get("keys"))
-        office = getattr(screen, "office", None)
-        shown = bool(screen.foreground and office is not None and not tv.on_screen)
-        if shown:
-            with screen.lock:
-                office.show_cabinet_items("找到的檔案", found)
-        return {"ok": True, "shown_on_screen": shown, "titles": [item["title"] for item in found]}
+        cabinet.found, cabinet.found_at = found, time.time()
+        return {"ok": True, "shown_on_screen": looking(),
+                "titles": [item["title"] for item in found]}
     if action in ("", "list"):
         return {"synced_at": cabinet.synced, "items": cabinet.list()}
     raise ValueError("action must be sync, project, note, show or list")
@@ -2655,7 +2669,7 @@ class Hooks:
 
     def link_check(self) -> None:
         def run() -> None:
-            screen.office.say("系統", link_check())
+            notice(link_check())
         threading.Thread(target=run, daemon=True).start()
 
     def pairing_start(self) -> None:
@@ -2769,7 +2783,7 @@ class Hooks:
             try:
                 tv.play(video, start)
             except Exception as err:
-                screen.office.say("系統", f"電視播不出來:{str(err)[:120]}")
+                notice(f"電視播不出來:{str(err)[:120]}")
                 return
             while tv.loading or tv.active:  # back to the page once it is over
                 time.sleep(1.0)
@@ -2790,35 +2804,38 @@ class Hooks:
             screen.recorder = VoiceNote()
         except OSError as err:
             log("could not start recording:", err)
-            screen.office.say("系統", "麥克風打不開。")
+            notice("麥克風打不開。")
             return
         screen.dictation = purpose if purpose in VOICE_PURPOSES else True
         screen.voice_target = target        # the project to rework, or the task to add to
         screen.hands_free = purpose
-        screen.office.mood = "listening"
-        tv.send("listen on"); music.send("listen on")                # a video playing behind the office goes quiet
+        tv.send("listen on"); music.send("listen on")                # a video playing behind goes quiet
 
     def listening_for(self) -> str:
         return screen.hands_free or ""
 
     def open_output(self, output: dict) -> None:
-        """Show one thing Muse made: a QR code for a link, or the file itself."""
-        office = screen.office
+        """Show one thing Muse made. It goes in as a message, which is what opens it: the
+        page puts a picture up by itself and lays a document out as the browser would."""
         if output.get("url"):
+            # The browser could open the link, but the owner usually wants it on the phone,
+            # where they can keep it -- so the QR code it has always been.
             try:
-                office.show_image(qr_image(output["url"]), f"用手機掃描就能開啟「{output['title']}」。")
+                post("muse", f"用手機掃描就能開啟「{output['title']}」。",
+                     image=keep_picture(qr_image(output["url"]), "qr"))
             except Exception as err:
                 log("could not draw a QR code:", repr(err))
-                office.say("Niki", f"{output['title']}:{output['url']}")
+                post("muse", f"{output['title']}:{output['url']}")
             return
         path = output.get("path", "")
         try:
             if path.lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp")):
-                office.show_image(office_view.fit_picture(path), output["title"], path)   # A reads it full screen
+                post("muse", output["title"], image=path)
             else:
-                office.say("文件", f"【{output['title']}】\n{readable_text(path)[:8000]}")
+                post("muse", output["title"],
+                     document=keep_page(readable_text(path)[:MAX_PAGE_CHARS], output["title"]))
         except (OSError, ValueError) as err:
-            office.say("系統", f"打不開 {path}:{err}")
+            notice(f"打不開 {path}:{err}")
 
     def quick_muse(self, prompt: str, label: str) -> None:
         """A small errand that needs no thought (the next song): sent to a chat kept
@@ -2886,7 +2903,7 @@ class Hooks:
             try:
                 tv.play(video, start, background)
             except Exception as err:
-                screen.office.say("系統", f"電視播不出來:{str(err)[:120]}")
+                notice(f"電視播不出來:{str(err)[:120]}")
         threading.Thread(target=run, daemon=True).start()
 
     def tv_loading(self) -> str:
@@ -2940,7 +2957,7 @@ class Hooks:
             try:
                 music.play(index, songs)
             except Exception as err:
-                screen.office.say("系統", f"這首歌播不出來:{str(err)[:120]}")
+                notice(f"這首歌播不出來:{str(err)[:120]}")
         threading.Thread(target=run, daemon=True).start()
 
     def music_pause(self) -> None:
@@ -2951,7 +2968,7 @@ class Hooks:
             try:
                 music.step(by)
             except Exception as err:
-                screen.office.say("系統", f"這首歌播不出來:{str(err)[:120]}")
+                notice(f"這首歌播不出來:{str(err)[:120]}")
         threading.Thread(target=run, daemon=True).start()
 
     _level_history: list = []       # (time, speaker level) of the last half second
@@ -3022,6 +3039,19 @@ class Hooks:
     def answer_ask(self, index) -> None:
         screen._answer(index)
 
+    @staticmethod
+    def answer_worker(key, index) -> bool:
+        """Answer the question one of the background tasks is holding, which the owner
+        walks over to. True if it was still waiting."""
+        with _workers_lock:
+            worker = _workers.get(key if not str(key).isdigit() else int(key))
+            ask = worker.pop("ask", None) if worker else None
+        if ask is None:
+            return False
+        ask["answer"] = index
+        ask["event"].set()
+        return True
+
 
 hooks = Hooks()
 last_request: dict = {}
@@ -3046,8 +3076,6 @@ class Screen:
         self.menu_done = None           # callback(index or None)
         self.busy = ""                  # "Muse is thinking" line
         self.asks: list[dict] = []      # questions waiting for an answer
-        self.mode = "office"            # "office" or "chat" (SELECT switches)
-        self.office: office_view.Office | None = None
         self.hat = (0, 0)               # the d-pad, as it is held now
         self.stick = (0, 0)             # the left stick
         self.stick_zone = 0             # -1 up, 1 down: for moving through menus
@@ -3244,7 +3272,13 @@ class Screen:
         self.dirty.set()
 
     def run(self) -> None:
-        """Show the screen until the person leaves it. Blocks."""
+        """Show the screen until the person leaves it. Blocks.
+
+        The interface proper is a page in the browser now (`web/`, served under /app/); what
+        is left here is the Brick's own screen, drawn straight to /dev/fb0: the messages as
+        they come in, and a question from Muse to answer. It is what there is when there is
+        no browser, and what a video is watched over.
+        """
         with self.lock:
             if self.foreground:
                 return
@@ -3255,17 +3289,9 @@ class Screen:
             self.menu = None
             self.menu_index = 0
             self.closed.clear()
-            unread, self.inbox.unread = self.inbox.unread, 0
-            self.mode = "office"
+            self.inbox.unread = 0
             self.hat, self.stick, self.recorder, self.y_down_at = (0, 0), (0, 0), None, None
             self.hands_free = ""
-            self.office = office_view.Office(self.font, self.wrap, hooks, office_view.load_office(
-                BM / "office.json", STATE / "office_menus.json"))
-            # What arrived while the screen was closed is the first thing Niki says.
-            with self.inbox.lock:
-                waiting = [m for m in self.inbox.messages[-unread:] if m["role"] != "me"] if unread else []
-            for message in waiting:
-                show_in_office(message)
         self.inbox.save()
         led(effect="off", cycles=0)
         log("Muse screen opened")
@@ -3291,26 +3317,8 @@ class Screen:
                     if self.recorder is not None:   # the video ended while Y was held
                         self.recorder.cancel()
                         self.recorder, self.y_down_at = None, None
-                    self.office.invalidate()
                     self.dirty.set()
-                if self.mode == "office":
-                    now = time.monotonic()
-                    dt, last = min(0.2, now - last), now
-                    try:
-                        with self.lock:
-                            boxes = self.office.tick(dt, self.held_direction())
-                            leave = self.office.leave
-                        if boxes:
-                            self.fb.show_boxes(self.office.frame, boxes)
-                    except Exception as err:
-                        log("office draw failed:", repr(err))
-                        leave = False
-                        time.sleep(0.5)
-                    if leave:
-                        break
-                    self.voice_tick()
-                    time.sleep(max(0.0, 0.033 - (time.monotonic() - now)))
-                    continue
+                self.voice_tick()
                 last = time.monotonic()
                 minute = time.strftime("%H:%M")
                 in_call = call.active()
@@ -3368,66 +3376,42 @@ class Screen:
         with self.lock:
             if not self.foreground:
                 return
-            office = self.office if self.mode == "office" else None
             if kind == EV_ABS:
                 step = None
                 if code == ABS_HAT0X:
                     self.hat = (value, self.hat[1])
-                    if value and office and (getattr(office, "calendar", None) or getattr(office, "game", None)):
-                        office.button("left" if value < 0 else "right", True)
                 elif code == ABS_HAT0Y:
                     self.hat = (self.hat[0], value)
                     step = "up" if value < 0 else "down" if value > 0 else None
                 elif code == 0:
                     self.stick = (value, self.stick[1])
-                    zone = -1 if value < -20000 else 1 if value > 20000 else 0
-                    if zone != getattr(self, "stick_zone_x", 0):
-                        self.stick_zone_x = zone
-                        if zone and office and getattr(office, "game", None):
-                            office.button("left" if zone < 0 else "right", True)
                 elif code == 1:
                     self.stick = (self.stick[0], value)
                     zone = -1 if value < -20000 else 1 if value > 20000 else 0
                     if zone != self.stick_zone:
                         self.stick_zone = zone
                         step = "up" if zone < 0 else "down" if zone > 0 else None
-                if step and office:
-                    office.button(step, True)
-                elif step and code == ABS_HAT0Y:
+                if step:
                     self.key(step)
                 return
             if kind != EV_KEY or value not in (0, 1):
                 return
             down = value == 1
-            if code == BTN_SELECT:
-                if down:
-                    self.mode = "chat" if self.mode == "office" else "office"
-                    self.scroll = 0
-                    self.office.invalidate()
-                    self.invalidate()
-            elif office is None:
-                if down:
-                    self.key(code)
-            elif self.hands_free and code in (BTN_A, BTN_B, BTN_Y):
+            if self.hands_free and code in (BTN_A, BTN_B, BTN_Y):
                 if down:                            # A (or Y) sends what was said, B drops it
                     recorder, self.recorder, self.hands_free = self.recorder, None, ""
-                    office.mood = "idle"
                     tv.send("listen off"); music.send("listen off")
                     if recorder is not None and code == BTN_B:
                         recorder.cancel()
                         self.dictation = False
                     elif recorder is not None:
                         threading.Thread(target=send_voice_note, args=(recorder,), daemon=True).start()
-            elif code == BTN_A:
-                office.button("A", down)
-            elif code == BTN_B:
-                office.button("B", down)
-            elif code == BTN_X:
-                office.button("X", down)
             elif code == BTN_Y:
                 self.y_event(down)
             elif code == BTN_MENU and down:
                 self.closed.set()
+            elif down:
+                self.key(code)
 
     def tv_talk(self, down: bool) -> None:
         """Y while a video plays: hold to tell Niki something (to change what is on)."""
@@ -3450,17 +3434,11 @@ class Screen:
             threading.Thread(target=tv_voice, args=(recorder,), daemon=True).start()
 
     def y_event(self, down: bool) -> None:
-        """Y in the office: hold to record a voice note, double-tap for a call."""
+        """Y on the Brick's own screen: hold to record a voice note, double-tap for a call."""
         now = time.monotonic()
-        office = self.office
         if down:
             self.y_down_at = now
-            # (A dictation may start while Niki's "hold Y and speak" line is still up.)
-            idle = not (office.menu or office.image or self.asks or self.busy) and (
-                not office.pages or self.dictation)
-            if idle and not call.active() and self.recorder is None:
-                if office.pages:                    # the "hold Y and speak" line has done its job
-                    office.pages, office.entries = [], []
+            if not (self.asks or self.busy) and not call.active() and self.recorder is None:
                 try:
                     self.recorder = VoiceNote()     # from the first instant, so no word is clipped
                     tv.send("listen on"); music.send("listen on")            # a video in the background goes quiet meanwhile
@@ -3471,7 +3449,6 @@ class Screen:
         self.y_down_at = None
         recorder, self.recorder = self.recorder, None
         tv.send("listen off"); music.send("listen off")
-        office.mood = "idle"
         if held < 0.3:                              # a tap
             if recorder is not None:
                 recorder.cancel()
@@ -3488,12 +3465,9 @@ class Screen:
             recorder = self.recorder
             if recorder is None or (self.y_down_at is None and not self.hands_free):
                 return
-            if self.hands_free or time.monotonic() - self.y_down_at >= 0.3:
-                self.office.mood = "listening"
             if recorder.seconds() >= VoiceNote.MAX_S:   # as long as one note may be
                 tv.send("listen off"); music.send("listen off")
                 self.recorder, self.y_down_at, self.hands_free = None, None, ""
-                self.office.mood = "idle"
                 threading.Thread(target=send_voice_note, args=(recorder,), daemon=True).start()
 
     def key(self, code: int) -> None:
@@ -3553,7 +3527,7 @@ class Screen:
                 if key == "file":               # the filing going on, whichever task it is for
                     key = next((k for k in _workers if isinstance(k, str) and k.startswith("file")), key)
                 worker = _workers.get(key)
-                if worker is not None and self.foreground and self.mode == "office" and not tv.on_screen:
+                if worker is not None and looking() and not tv.on_screen:
                     worker["ask"] = ask
                     held = (key, worker["title"])
         if held:
@@ -3581,7 +3555,7 @@ class Screen:
             foreground = self.foreground
         if foreground:
             self.invalidate()
-        else:
+        elif not ui_open():             # the page puts a question up by itself
             notify()
         answered = ask["event"].wait(timeout_s)
         with self.lock:
@@ -3625,48 +3599,40 @@ def post(role: str, text: str = "", notify_person: bool = True, **extra) -> dict
     with screen.lock:
         foreground = screen.foreground
         screen.scroll = 0
-        if not foreground and role != "me":
+    # The page in the browser is a screen in front too: it has NIKI say what arrives where
+    # she stands. So it is not unread, and there is nothing to blink about.
+    watching = foreground or ui_open()
+    if not watching and role != "me":
+        with screen.lock:
             inbox.unread += 1
     inbox.save()
     if foreground:
-        if role != "me":
-            show_in_office({"role": role, "text": text, **extra})
+        if role != "me" and tv.on_screen:
+            over_a_video({"role": role, "text": text, **extra})
         screen.invalidate()
-    elif notify_person and role != "me":
+    elif notify_person and role != "me" and not watching:
         notify()
-    return {"screen_open": foreground, "unread": inbox.unread}
+    return {"screen_open": watching, "unread": inbox.unread}
 
 
-def show_in_office(message: dict) -> None:
-    """Have Niki say a message in the office's message box (and show its picture)."""
-    with screen.lock:
-        office = screen.office
-        if office is None:
-            return
-        text = message.get("text") or ""
-        if message.get("title"):
-            text = f"【{message['title']}】{text}"
-        if tv.on_screen and text and not message.get("image") and not message.get("document"):
-            # A video is on: the words go over it for a moment, and are not left
-            # waiting in the office to be pressed through afterwards. They stay in
-            # the history (SELECT).
-            if tv.menu is None:
-                words = drawable(text)[:84]
-                tv.send("text " + "\\n".join(words[i:i + 28] for i in range(0, len(words), 28)))
-            return
-        if message.get("document"):
-            try:
-                office.show_document(Path(message["document"]).read_text(encoding="utf-8", errors="replace"), text)
-            except Exception as err:
-                log("can't show", message["document"], err)
-                office.say("系統", "這份文件不見了。")
-        elif message.get("image"):
-            try:
-                office.show_image(office_view.fit_picture(message["image"]), text, message["image"])
-            except Exception as err:
-                log("can't show", message["image"], err)
-        elif text:
-            office.say("Niki" if message.get("role") == "muse" else "系統", text)
+def notice(text: str) -> None:
+    """Something the Brick itself has to say about what just happened -- a video that would
+    not play, a microphone that would not open. It goes wherever the owner is looking, and
+    it stays in the messages, which is more than the office's own line ever did: that was
+    gone with the next button. Nothing blinks: they are standing right there."""
+    post("system", text, notify_person=False)
+
+
+def over_a_video(message: dict) -> None:
+    """A message arriving while a video is playing: the words go over it for a moment,
+    rather than waiting to be pressed through afterwards. They stay in the messages."""
+    text = message.get("text") or ""
+    if message.get("title"):
+        text = f"\u3010{message['title']}\u3011{text}"
+    if not text or tv.menu is not None:
+        return
+    words = drawable(text)[:84]
+    tv.send("text " + "\\n".join(words[i:i + 28] for i in range(0, len(words), 28)))
 
 
 def clear() -> None:
@@ -3910,8 +3876,7 @@ def reconnect_now() -> None:
     if state.upper() == "SUSPENDED":
         # Nothing here can wake it (the SDK's issue 701): say so, and what does.
         log("the Muse screen was opened while Muse's machine is suspended: telling the owner")
-        if screen.office is not None:
-            screen.office.say("系統", "Niki 的主機在休眠,Brick 叫不醒她。請用手機開 Muse App 跟她說句話。")
+        notice("Niki 的主機在休眠,Brick 叫不醒她。請用手機開 Muse App 跟她說句話。")
         return
     log(f"the Muse screen was opened while Muse is not connected (machine: {state or '?'}): connecting again at once")
     try:
@@ -3943,16 +3908,23 @@ def unpair() -> None:
     restart_services()
 
 
+_page_here: dict = {"station": "", "name": "", "showing": "", "at": 0.0}
+
+
+def page_here(station: str, name: str, showing: str) -> None:
+    """Where the owner is in the room, as the page reports it: which piece of furniture
+    NIKI is standing at, and what is on screen. The room is drawn in the browser now, so
+    this is the only way the daemon knows -- and Muse is told, as it always was."""
+    _page_here.update(station=station, name=name, showing=showing, at=time.time())
+
+
 def office_status() -> dict:
-    """The office as it is right now, when the Muse screen is open in office mode."""
-    office = getattr(screen, "office", None)
-    if not screen.foreground or office is None:
+    """What is on the Muse screen right now, for Muse (brick.status, and the note sent
+    along with the owner's messages). Nothing, while nobody is looking at it."""
+    if not ui_open() or not _page_here["at"]:
         return {}
-    try:
-        return {"office": office.describe() if screen.mode == "office" else {"showing": "message history"}}
-    except Exception as err:                    # the screen is drawn on another thread
-        log("could not describe the office:", repr(err))
-        return {}
+    return {"office": {"niki": {"at": _page_here["station"] or None, "at_name": _page_here["name"]},
+                       "showing": _page_here["showing"] or "room"}}
 
 
 def office_note() -> str:
@@ -4178,8 +4150,15 @@ def input_loop() -> None:
                     if len(data) < size:
                         break
                     _, _, kind, code, value = struct.unpack("llHHi", data)
-                    if kind in (EV_KEY, EV_ABS):
-                        screen.event(kind, code, value)
+                    if kind not in (EV_KEY, EV_ABS):
+                        continue
+                    # While the browser has the display the buttons are the page's. Both
+                    # of us are handed every event, so without this a press would be acted
+                    # on twice: B would close a screen that is not in front, Y would open
+                    # the microphone behind the page's back.
+                    if browser_has_screen() and not screen.foreground:
+                        continue
+                    screen.event(kind, code, value)
         except OSError as err:
             log("input device error:", err)
         time.sleep(2)
@@ -4283,15 +4262,15 @@ def looking() -> bool:
     return bool(screen.foreground) or ui_open()
 
 
-def leave_browser() -> None:
-    """Ask the browser to quit, and wait for it to let go of the display.
-
-    Its launcher runs it in a loop and breaks out on any exit but 75, so a polite TERM
-    ends the app and MainUI comes back. Nothing here knows the process by name: the
-    launcher starts it as ./bin/wpe-tsp, which neither pgrep -x nor killall matches.
-    """
-    gone = []
-    for entry in Path("/proc").iterdir():
+def browser_pids() -> list:
+    """The browser's processes, if it is running. Nothing here knows it by name: the
+    launcher starts it as ./bin/wpe-tsp, which neither pgrep -x nor killall matches."""
+    found = []
+    try:
+        entries = list(Path("/proc").iterdir())
+    except OSError:                         # no /proc: nothing of the sort is running
+        return found
+    for entry in entries:
         if not entry.name.isdigit():
             continue
         try:
@@ -4299,11 +4278,46 @@ def leave_browser() -> None:
         except OSError:
             continue
         if "bin/wpe-tsp" in line:
-            try:
-                os.kill(int(entry.name), signal.SIGTERM)
-                gone.append(int(entry.name))
-            except OSError:
-                pass
+            found.append(int(entry.name))
+    return found
+
+
+_browser_seen: tuple = (0.0, False)
+
+
+def browser_has_screen() -> bool:
+    """Is the browser the thing on the display right now?
+
+    Both it and this daemon read the same evdev device -- an event goes to every reader,
+    so neither takes the buttons from the other, and without this both would act on them
+    at once. Asked for on every button, so the answer is kept for a moment: walking
+    /proc a few hundred times a second to decide whether to ignore a press would cost
+    more than the press.
+    """
+    global _browser_seen
+    when, running = _browser_seen
+    now = time.monotonic()
+    if now - when > 1.0:
+        running = bool(browser_pids())
+        _browser_seen = (now, running)
+    return running
+
+
+def leave_browser() -> None:
+    """Ask the browser to quit, and wait for it to let go of the display.
+
+    Its launcher runs it in a loop and breaks out on any exit but 75, so a polite TERM
+    ends the app and MainUI comes back.
+    """
+    global _browser_seen
+    gone = []
+    for pid in browser_pids():
+        try:
+            os.kill(pid, signal.SIGTERM)
+            gone.append(pid)
+        except OSError:
+            pass
+    _browser_seen = (0.0, False)            # ask again rather than trust the kept answer
     for _ in range(50):                     # up to five seconds for the display to be free
         if not any(Path(f"/proc/{pid}").exists() for pid in gone):
             break
@@ -4319,8 +4333,53 @@ def last_message() -> dict | None:
     if not inbox.messages:
         return None
     newest = inbox.messages[-1]
+    # What it carries comes too: a document (brick.page) or a picture (brick.image) opens
+    # by itself when it arrives, the way it did on the Brick's own screen. Saying only its
+    # title and leaving it in the list would be the owner's cue to go looking for it.
     return {"role": newest.get("role", ""), "title": newest.get("title", ""),
-            "time": newest.get("time", 0), "text": (newest.get("text") or "")[:2000]}
+            "time": newest.get("time", 0), "text": (newest.get("text") or "")[:2000],
+            "document": newest.get("document", ""), "image": newest.get("image", "")}
+
+
+_niki_told: dict = {"go": "", "emote": "", "at": 0.0}
+
+
+def tell_niki(go: str, emote: str) -> None:
+    """Muse walking NIKI somewhere, or giving her something to say over her head
+    (brick.niki). The room in the browser takes it from the state and does the walking;
+    only `at` changes when one arrives, so the stream stays quiet in between."""
+    _niki_told.update(go=go, emote=emote, at=time.time())
+
+
+_pictures: dict = {}            # (path, mtime) -> the JPEG the page is given
+
+
+def ui_picture(path: str) -> bytes:
+    """A picture one of the messages carries (brick.image), cut down to the screen.
+
+    `brick.image` names a file anywhere on the Brick, so the page may only ask for one the
+    inbox itself names: a path from the page is not a way to read the rest of the Brick.
+    The Brick's screen is 1024x768 and Muse sends what it likes, so it is scaled here
+    rather than handing the browser twelve megapixels to shrink on every frame.
+    """
+    with inbox.lock:
+        known = any(message.get("image") == path for message in inbox.messages)
+    if not known:
+        raise LookupError(path)
+    try:
+        stamp = os.path.getmtime(path)
+    except OSError:
+        raise LookupError(path)
+    if (path, stamp) in _pictures:
+        return _pictures[(path, stamp)]
+    with Image.open(path) as opened:
+        picture = ImageOps.exif_transpose(opened).convert("RGB")
+    picture.thumbnail((1024, 768))
+    out = io.BytesIO()
+    picture.save(out, "JPEG", quality=88)
+    _pictures.clear()               # one at a time: this is what is being looked at
+    _pictures[(path, stamp)] = out.getvalue()
+    return _pictures[(path, stamp)]
 
 
 _room_plan: tuple = (0.0, None)
@@ -4362,7 +4421,9 @@ def clone_places() -> list:
         seat = desks[worker["slot"]][1]
         taken.add(seat)
         out.append({"look": str(worker["slot"]), "tile": list(seat), "facing": "down",
-                    "label": office_view.stage_label(worker["stage"]), "asking": worker["asking"]})
+                    "key": worker["id"],
+                    "label": office_view.stage_label(worker["stage"]), "asking": worker["asking"],
+                    **held_question(worker["id"])})
     helpers = hooks.helpers()
     for key in [k for k in _clone_tiles if k not in {h["key"] for h in helpers}]:
         del _clone_tiles[key]               # she finished and went
@@ -4382,8 +4443,22 @@ def clone_places() -> list:
         facing = ("left" if tile[0] > home[0] else "right" if tile[0] < home[0]
                   else "up" if tile[1] > home[1] else "down")
         out.append({"look": helper["kind"], "tile": list(tile), "facing": facing,
-                    "label": office_view.stage_label(helper["stage"]), "asking": helper["asking"]})
+                    "key": helper["key"],
+                    "label": office_view.stage_label(helper["stage"]), "asking": helper["asking"],
+                    **held_question(helper["key"])})
     return out
+
+
+def held_question(key) -> dict:
+    """The question this one of her is holding, if any. A background task's question waits
+    with the task rather than cutting into whatever is on the screen: the owner walks over
+    to her and answers it there, which is what it has always done in the office."""
+    with _workers_lock:
+        worker = _workers.get(key)
+        ask = worker.get("ask") if worker else None
+    if not ask:
+        return {}
+    return {"question": ask["question"], "options": list(ask["options"])}
 
 
 def ui_state() -> dict:
@@ -4416,6 +4491,8 @@ def ui_state() -> dict:
             "ask": {"question": ask["question"], "options": list(ask["options"])} if ask else None,
             # Her other selves, each where she stands: the room draws them in their colours.
             "clones": clone_places(),
+            "niki": dict(_niki_told),       # where Muse has asked her to go (brick.niki)
+            "cabinet": {"found": cabinet.found_at, "results": len(cabinet.found)},
             "jukebox": hooks.jukebox_state(),
             "music": {**hooks.music_state(), "found": music.found_at, "results": len(music.results)},
             # `found` is when a search last landed: the page watches it and puts the list
@@ -4546,7 +4623,10 @@ def ui_api(method: str, name: str, body: dict) -> dict:
 
     if name == "cabinet":
         if get:
-            return {"items": hooks.cabinet_items(), "synced": hooks.cabinet_synced()}
+            # `found` is the few Muse picked out (brick.cabinet show), not the whole
+            # catalogue: the page opens those on their own when the stamp moves.
+            return {"items": hooks.cabinet_items(), "synced": hooks.cabinet_synced(),
+                    "found": list(cabinet.found), "found_at": cabinet.found_at}
         if body.get("action") == "sync":
             hooks.cabinet_sync()
             return {"ok": True}
@@ -4646,6 +4726,9 @@ def ui_api(method: str, name: str, body: dict) -> dict:
                 raise ValueError("prompt is required")
             hooks.quick_muse(prompt, str(body.get("label") or "")[:60])
         elif action == "answer":            # the waiting brick.ask
+            key = body.get("worker")
+            if key is not None:             # one a background task is holding, answered at her desk
+                return {"ok": hooks.answer_worker(key, body.get("index"))}
             hooks.answer_ask(body.get("index"))
         # Speaking is how the owner answers: the Brick's keyboard comes from the
         # browser's XKB layouts, which have letters and no way to write Chinese. The
@@ -4718,6 +4801,16 @@ def ui_api(method: str, name: str, body: dict) -> dict:
             raise LookupError(name)
         log(f"page: {int(body.get('width') or 0)}x{int(body.get('height') or 0)} CSS pixels, "
             f"ratio {body.get('ratio')}")
+        return {"ok": True}
+
+    if name == "here":
+        # Where the owner is in the room, and what the page is showing. Muse is told this
+        # with the owner's messages ("Niki is standing by the TV"), which it has always
+        # been; since the room moved into the browser, the page is the only one who knows.
+        if get:
+            return dict(_page_here)
+        page_here(str(body.get("station") or "")[:40], str(body.get("name") or "")[:40],
+                  str(body.get("showing") or "")[:60])
         return {"ok": True}
 
     if name == "keys":
@@ -4882,10 +4975,10 @@ def handle(method: str, path: str, body: dict) -> dict:
             raise ValueError("give go (a place), emote (one or two characters), or both")
         if len(emote) > 2:
             raise ValueError("emote is at most two characters")
-        if screen.foreground and getattr(screen, "office", None):
-            screen.office.send_niki(go, emote)
-        return {"ok": True, "seen": screen.foreground,
-                **({} if screen.foreground else {"note": "the Muse screen is closed, so nobody saw it"})}
+        tell_niki(go or "", emote)          # the room in the browser does the walking
+        seen = looking()
+        return {"ok": True, "seen": seen,
+                **({} if seen else {"note": "the Muse screen is closed, so nobody saw it"})}
     if path == "/office/menu":
         return office_menu(str(body.get("station") or ""), str(body.get("label") or ""),
                            str(body.get("prompt") or ""), body.get("remove") is True)
@@ -4986,6 +5079,27 @@ class Handler(BaseHTTPRequestHandler):
         finally:
             _watching(-1)
 
+    def _ui_image(self, path: str) -> None:
+        """A picture a message carries, fitted to the screen (ui_picture)."""
+        try:
+            data = ui_picture(path)
+        except LookupError:
+            self.send_error(404, "no such picture")
+            return
+        except Exception as err:
+            log("could not open the picture", path, repr(err))
+            self.send_error(500, "could not open it")
+            return
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")   # the file may be written again
+            self.end_headers()
+            self.wfile.write(data)
+        except OSError:
+            pass
+
     def _serve(self) -> None:
         path, _, query = self.path.partition("?")
         if path == "/app" or path.startswith("/app/"):
@@ -4995,6 +5109,10 @@ class Handler(BaseHTTPRequestHandler):
                 return
             if rest.startswith("sprite/") and self.command == "GET":
                 self._ui_png(rest[len("sprite/"):])
+                return
+            if rest == "picture" and self.command == "GET":
+                want = urllib.parse.parse_qs(query).get("path", [""])[-1]
+                self._ui_image(want)
                 return
             if not rest.startswith("api/"):
                 self._ui_file(rest)
