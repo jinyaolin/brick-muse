@@ -150,24 +150,33 @@ const LISTEN_LINES = {
   task: "聆聽中… 說出要交辦的事(A 送出,B 取消)",
 };
 
-async function startTalk(purpose, target, push) {
+function startTalk(purpose, target, push) {
   if (voice) return;
-  voice = {started: Date.now(), push: push || null, at: performance.now(), purpose: purpose || ""};
+  const mine = {started: Date.now(), push: push || null, at: performance.now(),
+                purpose: purpose || ""};
+  voice = mine;
   said = "";
   setLine();
-  try {
-    const got = await brick.post("say", {action: "listen", purpose: purpose || "", target});
-    if (voice) voice.started = (got.started || 0) * 1000 || voice.started;
-  } catch (err) {
-    voice = null;
-    said = T("麥克風打不開。");
-    setLine();
-  }
+  /* A tap can end this before brickd has even answered, so the ending waits on the start:
+   * a cancel that overtook its own listen would leave the microphone open. */
+  mine.ready = brick.post("say", {action: "listen", purpose: purpose || "", target})
+    .then(got => { if (voice === mine) mine.started = (got.started || 0) * 1000 || mine.started; },
+          () => {
+            if (voice === mine) { voice = null; said = T("麥克風打不開。"); setLine(); }
+            throw new Error("no microphone");
+          });
+  mine.ready.catch(() => {});                 /* its failure is handled above */
 }
 
 async function endTalk(send) {
-  if (!voice) return;
+  const mine = voice;
+  if (!mine) return;
   voice = null;
+  try {
+    await mine.ready;
+  } catch (err) {
+    return;                                   /* it never started: the line already says so */
+  }
   await brick.post("say", {action: send ? "send" : "cancel"}).catch(() => {});
   said = send ? T("送出了。") : "";
   setLine();
