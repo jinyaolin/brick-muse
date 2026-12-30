@@ -40,8 +40,10 @@
 
 <main>
   <section>
-    <h2>Keys the page is given</h2>
+    <h2>What the buttons become</h2>
     <div class="keys" id="keys"></div>
+    <p id="tally" style="font:600 14px ui-monospace,monospace; margin:0 0 10px">
+      keydown 0 · pointer 0 · click 0 · wheel 0</p>
     <pre id="keylog">press a button</pre>
   </section>
   <section>
@@ -72,14 +74,41 @@ function drawKeys() {
 drawKeys();
 
 const log = [];
+const tally = {key: 0, pointer: 0, click: 0, wheel: 0};
+
+function record(kind, key, code, show) {
+  tally[kind] = (tally[kind] || 0) + 1;
+  if (show) {
+    log.unshift(`${new Date().toLocaleTimeString()}  ${kind}  ${key}${code ? "  code=" + code : ""}`);
+    keylog.textContent = log.slice(0, 12).join("\n");
+  }
+  document.getElementById("tally").textContent =
+    `keydown ${tally.key} · pointer ${tally.pointer} · click ${tally.click} · wheel ${tally.wheel}`;
+  // Reported back so the mapping can be read off the Brick without looking at the screen.
+  fetch("/app/api/keys", {method: "POST", headers: {"Content-Type": "application/json"},
+                          body: JSON.stringify({kind, key, code})}).catch(() => {});
+}
+
 addEventListener("keydown", e => {
   seen.add(e.key);
   drawKeys();
-  log.unshift(`${new Date().toLocaleTimeString()}  key=${e.key}  code=${e.code}`);
-  keylog.textContent = log.slice(0, 14).join("\n");
+  record("key", e.key, e.code, true);
   // In app mode nothing here should reach the browser itself (no going back on Escape).
   e.preventDefault();
 });
+
+// A button the browser turns into a pointer is a button the app mode has to hand over
+// whole: on a plain page the d-pad drives a cursor, so nothing here ever sees a key.
+addEventListener("mousedown", e => record("click", `button ${e.button} at ${e.clientX},${e.clientY}`, "", true));
+let moves = 0, lastMove = 0;
+addEventListener("mousemove", e => {
+  moves++;
+  const now = Date.now();
+  if (now - lastMove < 400) return;          // a cursor moves constantly; one line a second is enough
+  lastMove = now;
+  record("pointer", `${e.clientX},${e.clientY} (${moves} moves)`, "", true);
+});
+addEventListener("wheel", e => record("wheel", `${e.deltaX},${e.deltaY}`, "", true));
 
 const stateEl = document.getElementById("state"), linkEl = document.getElementById("link");
 const events = new EventSource("/app/api/events");

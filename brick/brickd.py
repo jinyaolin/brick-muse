@@ -168,6 +168,9 @@ UI_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript",
             ".ttf": "font/ttf", ".ico": "image/x-icon", ".txt": "text/plain"}
 UI_EVENT_HZ = 4.0                   # how often the event stream looks for a change
 UI_HEARTBEAT_S = 15.0               # a comment line, so a quiet stream is not taken for a dead one
+KEYS_KEPT = 200                     # the last keys the page was handed (/app/api/keys, a bench)
+_keys_seen: list[dict] = []
+_keys_lock = threading.Lock()
 
 DEFAULT_QUICK_REPLIES = [
     "嗨,Niki",
@@ -4337,6 +4340,28 @@ def ui_api(method: str, name: str, body: dict) -> dict:
         if not url:
             raise ValueError("url is required")
         return {"ok": hooks.browse(url)}
+
+    if name == "keys":
+        # A bench, not a feature: the page reports every key it is handed, so the buttons a
+        # browser actually delivers can be read off the Brick over ssh rather than guessed.
+        # What this records is what the browser's app mode has to get right.
+        if get:
+            with _keys_lock:
+                return {"keys": list(_keys_seen)}
+        if body.get("clear"):
+            with _keys_lock:
+                _keys_seen.clear()
+            return {"ok": True, "seen": 0}
+        key, code = str(body.get("key") or "")[:40], str(body.get("code") or "")[:40]
+        if not key:
+            raise ValueError("key is required")
+        with _keys_lock:
+            # `kind` says what the browser turned the button into: a key, or a pointer.
+            # A button that arrives as a pointer is one the app mode has to hand over whole.
+            _keys_seen.append({"kind": str(body.get("kind") or "key")[:16], "key": key,
+                               "code": code, "at": round(time.time(), 2)})
+            del _keys_seen[:-KEYS_KEPT]
+        return {"ok": True, "seen": len(_keys_seen)}
 
     if name == "mail":
         return {"report": hooks.mail_report(), "tidying": hooks.organizing("mail")}
