@@ -41,8 +41,20 @@ function solids(plan) {
   const whole = [0, 0, t, t];
   for (const s of plan.stations) add(s.tiles[0][0], s.tiles[0][1], s.box || whole);
   for (const d of plan.decor || []) add(d.tile[0], d.tile[1], d.box || whole);
+  /* The work desks, all but the office's own, which is a station already. */
+  for (const d of (plan.desks || []).slice(1)) add(d.tile[0], d.tile[1], d.box || whole);
   out.push({x0: -1, y0: -1, x1: plan.cols + 1, y1: 1});         /* the wall along the top */
   return out;
+}
+
+/* One of her other selves is as solid as the furniture while she is standing there -- the
+ * office closes her tile the same way. She comes and goes, so this is asked for per frame. */
+function cloneSolids(plan) {
+  const t = plan.tile, box = plan.niki_box || [0, 0, t, t];
+  return (brick.state().clones || []).map(c => ({
+    x0: c.tile[0] + box[0] / t, y0: c.tile[1] + box[1] / t,
+    x1: c.tile[0] + box[2] / t, y1: c.tile[1] + box[3] / t,
+  }));
 }
 
 const overlaps = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
@@ -80,7 +92,8 @@ function office() {
          * it wrapping onto a second line every time. */
         `<div class="say"><p class="line" id="line"></p><span class="more" id="more"></span>` +
         `<p class="keys" id="keys">${brick.esc(T("方向鍵 移動"))} · <b>A</b> ${brick.esc(T("互動"))} · ` +
-        `<b>X</b> ${brick.esc(T("按住說話"))} · <b>B</b> ${brick.esc(T("知道了"))} · ` +
+        `<b>X</b> ${brick.esc(T("按住說話"))} · <b>Y</b>×2 ${brick.esc(T("通話"))} · ` +
+        `<b>B</b> ${brick.esc(T("知道了"))} · ` +
         `<b>SELECT</b> ${brick.esc(T("訊息"))} · <b>START</b> ${brick.esc(T("選單"))}</p>` +
         `<p class="keys hint" id="keys-hint"><b>R</b> ${brick.esc(T("顯示按鍵"))}</p></div>`;
       this.box = null;
@@ -96,7 +109,11 @@ function office() {
       const frame = now => {
         const dt = Math.min((now - last) / 1000, 0.1);
         last = now;
-        walk(dt, held, niki, solid, plan);
+        /* Whoever is standing in the room right now counts as solid too -- unless one of
+         * them appeared on the very tile she is on, in which case she walks out of her. */
+        const others = cloneSolids(plan);
+        const body = bodyAt(niki.x, niki.y, plan);
+        walk(dt, held, niki, others.some(o => overlaps(body, o)) ? solid : solid.concat(others), plan);
         const found = nearest(niki, plan);
         if (found !== near) {
           near = found;
@@ -104,8 +121,8 @@ function office() {
           setLine(near);
         }
         draw(paint, plan, niki, near);
-        /* The seconds climb while she listens, and a notice has to stop being shown. */
-        if (voice || said) setLine(near);
+        /* The seconds climb while she listens or talks, and a notice has to stop being shown. */
+        if (voice || said || calling()) setLine(near);
         raf = requestAnimationFrame(frame);
       };
       raf = requestAnimationFrame(frame);
@@ -124,6 +141,10 @@ function office() {
     },
 
     key(name) {
+      /* A call is a mode of its own, as it is on the Brick's own screen: she is forward and
+       * large, the room is behind her, and the only thing to do is Y twice more to hang up
+       * (counted on the release, below -- a press by itself is not yet a tap). */
+      if (calling()) { if (name !== "y") return true; held = null; return true; }
       /* While she is listening the whole room is that: A sends what was said, B drops it,
        * and nothing else happens meanwhile. A note held open by a button ends on the
        * release instead (keyUp below). */
@@ -149,8 +170,13 @@ function office() {
     keyUp(name) {
       if (held === name) held = null;
       if (name === "r") showKeys(false);
-      /* Push to talk: let the button go and it is sent. A tap was a slip of the thumb. */
-      if (voice && voice.push === name) endTalk(performance.now() - voice.at >= TAP_MS);
+      /* Push to talk: let the button go and it is sent. A tap was a slip of the thumb --
+       * unless a second one follows it, which is how a call is made and hung up. */
+      const tap = voice && voice.push === name && performance.now() - voice.at < TAP_MS;
+      /* The dropped note is let go of first: while its microphone is still open brickd will
+       * not place a call, and the two taps would be refused by their own first half. */
+      const done = voice && voice.push === name ? endTalk(!tap) : Promise.resolve();
+      if (name === "y" && (tap || calling())) done.then(doubleTap);
     },
   };
 }
@@ -175,8 +201,50 @@ function showKeys(on) {
 
 const TALK_KEYS = {x: 1, y: 1};
 const TAP_MS = 300;                 /* shorter than this and nothing was said */
+const DOUBLE_MS = 600;              /* two taps this close together are one gesture */
 
 let voice = null;                   /* {started, push, at, purpose} while the mic is open */
+let lastTap = 0;                    /* when Y was last tapped, for the double-tap below */
+
+/* -- a call ---------------------------------------------------------------- */
+/* Tap Y twice and the call starts; twice more and it ends. One gesture for both, the one
+ * the office has had from the beginning, so there is no second thing to remember. */
+
+const CALL_LABELS = {connecting: "接通中…", listening: "聆聽中,請說話", speaking: "Muse 說話中"};
+
+function callState() { return (brick.state().call || {}).state || "idle"; }
+function calling() { return callState() !== "idle"; }
+
+function doubleTap() {
+  const now = performance.now();
+  if (now - lastTap >= DOUBLE_MS) { lastTap = now; return; }
+  lastTap = 0;
+  const hanging = calling();
+  brick.post("say", {action: "call"})
+    .then(() => { if (!hanging) { say(T("接通中…")); warmFaces(); } })
+    /* The one way this is refused: a voice note is being recorded, so her ear is taken. */
+    .catch(() => { say(T("現在不能通話。")); setLine(); });
+}
+
+/* The faces a call will want, fetched while it is still being connected -- each one is drawn
+ * by brickd the first time it is asked for, and a mouth that waits for that is a mouth that
+ * misses the word. One at a time: thirty at once would be thirty drawings at once. */
+function warmFaces() {
+  const want = ["connecting-0-closed-0", "connecting-0-closed-1"];
+  for (const mouth of [0, 1, 2, 3])
+    for (const eyes of ["open", "closed", "happy"])
+      for (const lift of [0, 1]) want.push(`speaking-${mouth}-${eyes}-${lift}`);
+  for (const eyes of ["open", "closed"])
+    for (const lift of [0, 1]) want.push(`listening-0-${eyes}-${lift}`);
+  const next = () => {
+    const name = want.shift();
+    if (!name) return;
+    const image = sprite("face-" + name);
+    if (image.complete) next();
+    else { image.onload = next; image.onerror = next; }
+  };
+  next();
+}
 
 /* What she says while she listens: the same lines the office shows, by what was asked for. */
 const LISTEN_LINES = {
@@ -193,7 +261,7 @@ const LISTEN_LINES = {
 };
 
 function startTalk(purpose, target, push) {
-  if (voice) return;
+  if (voice || calling()) return;   /* her ear is already on the line */
   const mine = {started: Date.now(), push: push || null, at: performance.now(),
                 purpose: purpose || ""};
   voice = mine;
@@ -294,6 +362,13 @@ function setLine(near) {
   if (!line) return;
   if (said && saidUntil && Date.now() > saidUntil) sayNothing();
   const more = document.getElementById("more");
+  if (calling()) {
+    const call = brick.state().call || {};
+    line.textContent = T(CALL_LABELS[call.state] || "接通中…")
+      + "  " + clock((call.seconds || 0) * 1000) + "    " + T("連按兩次 Y 掛斷");
+    more.classList.remove("on");
+    return;
+  }
   if (voice) {
     const asked = LISTEN_LINES[voice.purpose];
     line.textContent = (asked ? T(asked) : T("聆聽中… 放開 {0} 送出", (voice.push || "X").toUpperCase()))
@@ -382,12 +457,14 @@ function draw(paint, plan, niki, near) {
     }
 
   if (plan.rug) {
-    const [rx, ry, rw, rh] = plan.rug;
+    /* left, top, right, bottom -- in tiles, and the last two are on the rug, not past it. */
+    const [left, top, right, bottom] = plan.rug;
+    const rw = (right - left + 1) * t, rh = (bottom - top + 1) * t;
     paint.fillStyle = "rgba(120,190,180,.45)";
-    paint.fillRect(rx * t, ry * t, rw * t, rh * t);
+    paint.fillRect(left * t, top * t, rw, rh);
     paint.strokeStyle = "rgba(80,150,140,.6)";
     paint.lineWidth = 3;
-    paint.strokeRect(rx * t + 1.5, ry * t + 1.5, rw * t - 3, rh * t - 3);
+    paint.strokeRect(left * t + 1.5, top * t + 1.5, rw - 3, rh - 3);
   }
 
   paint.fillStyle = rgb(plan.wall);
@@ -408,17 +485,36 @@ function draw(paint, plan, niki, near) {
     }
   }
 
+  /* The work desks a task gets when it starts. The office's own is a station already. */
+  for (const desk of (plan.desks || []).slice(1))
+    blit(paint, sprite("f-desk-3"), desk.tile[0] * t, desk.tile[1] * t);
+
+  /* Her other selves, each in her own colour: a task at its desk, a helper beside the thing
+   * she is working at. Where they stand comes from brickd, which seats them the way the
+   * Brick's own screen does. They walk on the spot, and say what they are up to. */
+  const clones = brick.state().clones || [];
+  const beat = Math.floor(Date.now() / 420) % 2, fast = Math.floor(Date.now() / 250);
+  for (const clone of clones) {
+    const [cx, cy] = clone.tile;
+    blit(paint, sprite(`clone-${clone.look}-${clone.facing}-${beat}`), cx * t, cy * t);
+    /* A question for the owner blinks instead of a stage: it is not something to read past. */
+    bubble(paint, plan, cx * t, cy * t,
+           clone.asking ? (fast % 4 < 3 ? "?" : "") : T(clone.label || ""));
+  }
+
   blit(paint, sprite(`niki-${niki.facing}-${niki.frame}-0`),
        Math.round(niki.x * t), Math.round(niki.y * t));
 
-  /* While she listens she comes forward, large, as she does in a call. */
-  if (voice) {
+  /* While she listens, and all through a call, she comes forward, large. */
+  if (voice || calling()) {
     const w = plan.cols * t, h = plan.rows * t;
     paint.fillStyle = "rgba(250, 248, 242, .82)";
     paint.fillRect(0, 0, w, h);
-    const blink = Math.floor(Date.now() / 160) % 24 === 0;
-    const face = sprite(`face-expecting-0-${blink ? "closed" : "wide"}-0`);
-    if (face.complete && face.naturalWidth) {
+    /* Each face is its own drawing, fetched the first time it is wanted. Until it is here
+     * the one before it stays up, so a mouth that has not arrived yet is not a blank. */
+    let face = sprite("face-" + faceNow());
+    if (face.complete && face.naturalWidth) lastFace = face; else face = lastFace || face;
+    if (face && face.complete && face.naturalWidth) {
       const scale = (h * 0.98) / face.naturalHeight;
       const fw = face.naturalWidth * scale, fh = face.naturalHeight * scale;
       paint.drawImage(face, Math.round((w - fw) / 2), Math.round(h - fh), Math.round(fw), Math.round(fh));
@@ -426,8 +522,61 @@ function draw(paint, plan, niki, near) {
   }
 }
 
+/* Her face for this moment, by the same rules the Brick's own screen draws it by: her mouth
+ * follows her voice, she nods along while the owner talks, and she blinks now and then. The
+ * loudness arrives four times a second, so it is smoothed here into something that moves. */
+let mouthAt = 0, nodAt = 0, lastFace = null;
+
+function faceNow() {
+  const call = brick.state().call || {};
+  const [out, mic] = call.levels || [0, 0];
+  mouthAt += ((out || 0) - mouthAt) * (out > mouthAt ? 0.4 : 0.25);
+  nodAt += ((mic || 0) - nodAt) * 0.15;
+  const clk = Date.now() / 1000;
+  const blink = (clk % 3.7) < 0.13 || (1.9 < (clk % 7.3) && (clk % 7.3) < 2.02);
+  /* Listening to a note being dictated is the office's "expecting": all ears, leaning in. */
+  if (voice) return `expecting-1-${blink ? "closed" : "wide"}-${Math.floor(clk * 2.5) % 2}`;
+  const state = call.state || "connecting";
+  if (state === "connecting") return `connecting-0-closed-${Math.floor(clk * 2) % 2}`;
+  if (state === "speaking") {
+    const mouth = mouthAt > 0.30 ? 3 : mouthAt > 0.10 ? 2 : mouthAt > 0.02 ? 1 : 0;
+    const eyes = blink ? "closed" : mouthAt > 0.42 ? "happy" : "open";
+    return `speaking-${mouth}-${eyes}-${mouthAt > 0.10 ? 1 : 0}`;
+  }
+  return `${state}-0-${blink ? "closed" : "open"}-${nodAt > 0.05 ? Math.floor(clk * 3) % 2 : 0}`;
+}
+
 function blit(paint, image, x, y) {
   if (image.complete && image.naturalWidth) paint.drawImage(image, x, y);
+}
+
+/* The small label over one of her selves, the same one the Brick's own screen draws: what
+ * she is doing, on paper, over her head. Cut rather than wrapped -- there is one line. */
+const BUBBLE_W = 230;               /* as wide as the office lets a stage get */
+
+function bubble(paint, plan, nx, ny, text) {
+  if (!text) return;
+  paint.font = "20px system-ui, sans-serif";
+  paint.textBaseline = "top";
+  while (text.length > 2 && paint.measureText(text).width > BUBBLE_W)
+    text = text.slice(0, -2) + "…";
+  const t = plan.tile, wide = Math.max(30, paint.measureText(text).width + 20);
+  const left = Math.min(Math.max(4, nx + t / 2 - wide / 2), plan.cols * t - wide - 4);
+  const top = Math.max(2, ny - 26);
+  paint.fillStyle = "rgb(250, 248, 242)";       /* the office's own paper and ink */
+  paint.strokeStyle = "rgb(38, 40, 48)";
+  paint.lineWidth = 2;
+  if (paint.roundRect) {
+    paint.beginPath();
+    paint.roundRect(left, top, wide, 28, 9);
+    paint.fill();
+    paint.stroke();
+  } else {                                      /* an older WebKit: a square label will do */
+    paint.fillRect(left, top, wide, 28);
+    paint.strokeRect(left, top, wide, 28);
+  }
+  paint.fillStyle = "rgb(38, 40, 48)";
+  paint.fillText(text, left + (wide - paint.measureText(text).width) / 2, top + 4);
 }
 
 /* -- what a thing offers --------------------------------------------------- */

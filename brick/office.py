@@ -138,6 +138,32 @@ def stage_label(stage: str) -> str:
     return T("等你核准(手機)" if "approval" in stage.lower() else stage)
 
 
+def free_tile_by(office: dict, kind: str, taken: set):
+    """A tile for a helper next to the furniture of this kind: the nearest one that nothing
+    stands on. `taken` is everything occupied -- furniture, desks, other helpers, Niki
+    herself. The room in the browser seats its helpers by this too, so both rooms put the
+    same helper in the same place."""
+    station = next((s for s in office["stations"] if s["kind"] == kind), None)
+    if station is None:
+        return None
+    home = [tuple(t) for t in station["tiles"]]
+    nearby = []
+    for reach in (1, 2, 3):
+        for hx, hy in home:
+            for dx in range(-reach, reach + 1):
+                for dy in range(-reach, reach + 1):
+                    tile = (hx + dx, hy + dy)
+                    if (0 <= tile[0] < COLS and 1 <= tile[1] < ROWS and tile not in taken
+                            and tile not in nearby):
+                        # beside it first (right, left, below, above), then the corners, then further
+                        nearby.append(tile)
+        if nearby:
+            break
+    hx, hy = home[0]
+    nearby.sort(key=lambda t: (abs(t[0] - hx) + abs(t[1] - hy), t[1] != hy, t[0] < hx))
+    return nearby[0] if nearby else None
+
+
 def load_office(path: Path, extras_path: Path) -> dict:
     """The room's definition with Muse's own menu items merged in."""
     office = DEFAULT_OFFICE
@@ -1507,28 +1533,8 @@ class Office:
         self._dirty_all = True
 
     def _free_tile_by(self, kind: str):
-        """A tile for a helper next to the furniture of this kind: the nearest one
-        that nothing stands on (furniture, desks, other helpers, Niki herself)."""
-        station = next((s for s in self.office["stations"] if s["kind"] == kind), None)
-        if station is None:
-            return None
         taken = set(self.blocked) | {(self.x, self.y)} | ({self.move_from} if self.move_from else set())
-        home = [tuple(t) for t in station["tiles"]]
-        nearby = []
-        for reach in (1, 2, 3):
-            for hx, hy in home:
-                for dx in range(-reach, reach + 1):
-                    for dy in range(-reach, reach + 1):
-                        tile = (hx + dx, hy + dy)
-                        if (0 <= tile[0] < COLS and 1 <= tile[1] < ROWS and tile not in taken
-                                and tile not in nearby):
-                            # beside it first (right, left, below, above), then the corners, then further
-                            nearby.append(tile)
-            if nearby:
-                break
-        hx, hy = home[0]
-        nearby.sort(key=lambda t: (abs(t[0] - hx) + abs(t[1] - hy), t[1] != hy, t[0] < hx))
-        return nearby[0] if nearby else None
+        return free_tile_by(self.office, kind, taken)
 
     @staticmethod
     def _worker_tiles(slot: int) -> list:

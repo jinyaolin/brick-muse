@@ -4323,6 +4323,69 @@ def last_message() -> dict | None:
             "time": newest.get("time", 0), "text": (newest.get("text") or "")[:2000]}
 
 
+_room_plan: tuple = (0.0, None)
+
+
+def room_plan() -> dict:
+    """The room's own definition, kept for a few seconds. It comes from two files on disk,
+    and the event stream wants it several times a second to say where the clones stand."""
+    global _room_plan
+    when, plan = _room_plan
+    if plan is None or time.time() - when > 5.0:
+        plan = office_view.load_office(BM / "office.json", STATE / "office_menus.json")
+        _room_plan = (time.time(), plan)
+    return plan
+
+
+_clone_tiles: dict = {}         # a helper's key -> the tile she took, so she stays put
+
+
+def clone_places() -> list:
+    """Niki's other selves, and where each one is standing: a background task sits at its
+    own desk, a helper stands beside the furniture she is working at. Each has a colour of
+    her own, which is how the owner tells at a glance how much is going on at once.
+
+    The office works this out as it seats them (`_seat_workers`); the page cannot see that,
+    because the office is not running while the browser has the screen. So it is worked out
+    here instead, from the same layout and by the same rule, and sent with the state."""
+    plan = room_plan()
+    desks = office_view.WORKER_DESKS
+    taken = {tuple(t) for station in plan["stations"] for t in station["tiles"]}
+    taken |= {tuple(d["tile"]) for d in plan.get("decor") or [] if d.get("kind") == "plant"}
+    for slot, ((dx, dy), _seat) in enumerate(desks):
+        if slot:                            # the first desk is the office's own, already a station
+            taken |= {(dx, dy), (dx + 1, dy), (dx + 2, dy)}
+    out = []
+    for worker in hooks.workers():
+        if worker["slot"] >= len(desks):
+            continue
+        seat = desks[worker["slot"]][1]
+        taken.add(seat)
+        out.append({"look": str(worker["slot"]), "tile": list(seat), "facing": "down",
+                    "label": office_view.stage_label(worker["stage"]), "asking": worker["asking"]})
+    helpers = hooks.helpers()
+    for key in [k for k in _clone_tiles if k not in {h["key"] for h in helpers}]:
+        del _clone_tiles[key]               # she finished and went
+    for helper in helpers:
+        home = next((s["tiles"][0] for s in plan["stations"] if s["kind"] == helper["kind"]), None)
+        if home is None:
+            continue
+        tile = _clone_tiles.get(helper["key"])
+        if tile is None or tuple(tile) in taken:
+            found = office_view.free_tile_by(plan, helper["kind"], taken)
+            if found is None:
+                continue                    # nowhere to stand: she works unseen
+            tile = list(found)
+            _clone_tiles[helper["key"]] = tile
+        taken.add(tuple(tile))
+        # She works facing the furniture, the way she does on the Brick's own screen.
+        facing = ("left" if tile[0] > home[0] else "right" if tile[0] < home[0]
+                  else "up" if tile[1] > home[1] else "down")
+        out.append({"look": helper["kind"], "tile": list(tile), "facing": facing,
+                    "label": office_view.stage_label(helper["stage"]), "asking": helper["asking"]})
+    return out
+
+
 def ui_state() -> dict:
     """Everything the page redraws itself from, in one small answer: it is asked for
     several times a second by the event stream, so nothing slow belongs here."""
@@ -4335,8 +4398,12 @@ def ui_state() -> dict:
             "unread": hooks.unread(),
             "paired": hooks.paired(),
             "link": hooks.link_summary(),
+            # The loudness goes with it, so the big NIKI's mouth can follow her voice the way
+            # it does on the Brick's own screen. Only while a call is running: it would
+            # otherwise be one more thing changing every tick for nothing to show for it.
             "call": {"state": calling,
-                     "seconds": round(hooks.call_seconds(), 1) if calling != "idle" else 0.0},
+                     "seconds": round(hooks.call_seconds(), 1) if calling != "idle" else 0.0,
+                     "levels": [round(v, 3) for v in hooks.call_levels()] if calling != "idle" else [0.0, 0.0]},
             "busy": hooks.busy_text(),
             "progress": hooks.progress_text(),
             "listening": hooks.listening_for(),
@@ -4347,6 +4414,8 @@ def ui_state() -> dict:
             "organizing": hooks.organizing(),
             # the waiting question carries a threading.Event, which is not for the page
             "ask": {"question": ask["question"], "options": list(ask["options"])} if ask else None,
+            # Her other selves, each where she stands: the room draws them in their colours.
+            "clones": clone_places(),
             "jukebox": hooks.jukebox_state(),
             "music": {**hooks.music_state(), "found": music.found_at, "results": len(music.results)},
             # `found` is when a search last landed: the page watches it and puts the list
@@ -4387,6 +4456,16 @@ def ui_sprite(name: str) -> bytes:
             raise LookupError(name)
         image = Image.new("RGBA", (tile, tile), (0, 0, 0, 0))
         office_view.draw_niki(ImageDraw.Draw(image), 0, 0, facing, int(frame), talking)
+    elif parts[0] == "clone" and len(parts) == 4:
+        # One of her other selves: the same drawing in another set of colours. The look is a
+        # desk number (0-3) for a background task, or the furniture a helper works at.
+        look, facing, frame = parts[1], parts[2], parts[3]
+        colours = office_view.CLONE_LOOKS.get(int(look) if look.isdigit() else look)
+        if (colours is None or facing not in ("up", "down", "left", "right")
+                or frame not in ("0", "1")):
+            raise LookupError(name)
+        image = Image.new("RGBA", (tile, tile), (0, 0, 0, 0))
+        office_view.draw_niki(ImageDraw.Draw(image), 0, 0, facing, int(frame), False, colours)
     elif parts[0] == "face" and len(parts) == 5:
         # NIKI from the shoulders up, the same drawing that comes forward during a call and
         # while she listens. It is drawn into the stage it was made for and then cut out.
@@ -4446,7 +4525,7 @@ def ui_api(method: str, name: str, body: dict) -> dict:
     if name == "office":
         # The room itself: where everything stands, and what each thing offers. The same
         # definition the office has always used, Muse's own menu items merged in.
-        room = office_view.load_office(BM / "office.json", STATE / "office_menus.json")
+        room = room_plan()
         # What each thing covers, so the page can walk around the drawing and not the tile.
         for station in room["stations"]:
             station["box"] = sprite_box(f"f-{station['kind']}-{len(station['tiles'])}")
@@ -4457,6 +4536,12 @@ def ui_api(method: str, name: str, body: dict) -> dict:
                 "cols": office_view.COLS, "rows": office_view.ROWS, "tile": office_view.TILE,
                 "floor": [office_view.FLOOR_A, office_view.FLOOR_B],
                 "wall": office_view.WALL, "wall_trim": office_view.WALL_TRIM,
+                # The work desks: furniture like any other, and always there, whether a task
+                # is being done at one or it stands empty. The first is the office's own desk
+                # (a station already), so only the others are drawn from this.
+                "desks": [{"tile": list(desk), "seat": list(seat), "slot": slot,
+                           "box": sprite_box("f-desk-3")}
+                          for slot, (desk, seat) in enumerate(office_view.WORKER_DESKS)],
                 "workers": hooks.workers()}
 
     if name == "cabinet":
@@ -4574,6 +4659,16 @@ def ui_api(method: str, name: str, body: dict) -> dict:
         elif action == "cancel":
             page_voice.cancel()
             return {"ok": True, **page_voice.state()}
+        # Y twice in the room, the way it has always been in the office: a call starts, and
+        # the same two taps end it. One button for both, so there is nothing to learn.
+        elif action == "call":
+            if call.active():
+                threading.Thread(target=call.stop, daemon=True).start()
+            elif page_voice.state()["recording"] or screen.recorder is not None:
+                raise ValueError("a voice note is being recorded")
+            else:
+                threading.Thread(target=call.start, daemon=True).start()
+            return {"ok": True, "state": call.state()}
         elif action == "dictate":
             hooks.arm_dictation()
         elif action == "organize":
@@ -4582,7 +4677,7 @@ def ui_api(method: str, name: str, body: dict) -> dict:
             hooks.tidy_mail()
         else:
             raise ValueError("action must be one of ask, quick, answer, listen, send, "
-                             "cancel, dictate, organize, tidy_mail")
+                             "cancel, call, dictate, organize, tidy_mail")
         return {"ok": True}
 
     if name == "settings":
