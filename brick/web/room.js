@@ -78,7 +78,7 @@ function office() {
         /* The buttons are out of the way until they are asked for: hold R and they are
          * there. One line of small print under what NIKI is saying, rather than a wall of
          * it wrapping onto a second line every time. */
-        `<div class="say"><p class="line" id="line"></p>` +
+        `<div class="say"><p class="line" id="line"></p><span class="more" id="more"></span>` +
         `<p class="keys" id="keys">${brick.esc(T("方向鍵 移動"))} · <b>A</b> ${brick.esc(T("互動"))} · ` +
         `<b>X</b> ${brick.esc(T("按住說話"))} · <b>B</b> ${brick.esc(T("知道了"))} · ` +
         `<b>SELECT</b> ${brick.esc(T("訊息"))} · <b>START</b> ${brick.esc(T("選單"))}</p>` +
@@ -134,7 +134,8 @@ function office() {
         return true;
       }
       if (DIRS[name]) { held = name; holdFor(name, () => { if (held === name) held = null; }); return true; }
-      if (name === "a") { if (near) openStation(near); return true; }
+      /* A turns the page of something long before it opens anything. */
+      if (name === "a") { if (!turnPage() && near) openStation(near); return true; }
       if (TALK_KEYS[name]) { held = null; startTalk("", null, name); return true; }
       if (name === "r") { showKeys(true); return true; }
       if (name === "select") { brick.go(screens.messages()); return true; }
@@ -240,26 +241,75 @@ const NOTICE_S = 3;
 
 let said = "";              /* what she is saying */
 let saidUntil = 0;          /* when a notice gives up the box; 0 for a message, which waits */
+let pages = [], page = 0;   /* a long message, cut to what the box holds; A turns it */
 
 function say(text, keep) {
   said = text || "";
   saidUntil = said && !keep ? Date.now() + NOTICE_S * 1000 : 0;
+  pages = [];               /* cut afresh: it needs the box, which only drawing has */
+  page = 0;
 }
 
-function sayNothing() { said = ""; saidUntil = 0; }
+function sayNothing() { said = ""; saidUntil = 0; pages = []; page = 0; }
+
+/* Cut what she is saying into what the box can hold at a time. The box is a fixed height,
+ * so this asks it: fill it, and if it has more in it than it shows, take less. */
+function cutToPages(line, text) {
+  const out = [], fits = () => line.scrollHeight <= line.clientHeight;
+  let rest = text;
+  line.textContent = text;
+  if (fits()) return [text];
+  while (rest) {
+    let low = 1, high = rest.length, best = 1;
+    while (low <= high) {                     /* the most that still fits */
+      const middle = (low + high) >> 1;
+      line.textContent = rest.slice(0, middle);
+      if (fits()) { best = middle; low = middle + 1; } else high = middle - 1;
+    }
+    /* Break at a space where there is one, so a word is not cut in half. Chinese has
+     * none, and is fine broken anywhere. */
+    const space = rest.lastIndexOf(" ", best);
+    const cut = space > best * 0.6 ? space + 1 : best;
+    out.push(rest.slice(0, cut).trim());
+    rest = rest.slice(cut);
+  }
+  return out;
+}
+
+/* A is the next page while there is one; the last page it puts away, as B does. */
+function turnPage() {
+  if (pages.length < 2) return false;
+  if (page + 1 < pages.length) page += 1;
+  else sayNothing();
+  setLineNow();
+  return true;
+}
+
+let lineNear = null;        /* what was within reach when the line was last written */
+const setLineNow = () => setLine(lineNear);
 
 function setLine(near) {
+  lineNear = near;
   const line = document.getElementById("line");
   if (!line) return;
   if (said && saidUntil && Date.now() > saidUntil) sayNothing();
+  const more = document.getElementById("more");
   if (voice) {
     const asked = LISTEN_LINES[voice.purpose];
     line.textContent = (asked ? T(asked) : T("聆聽中… 放開 {0} 送出", (voice.push || "X").toUpperCase()))
       + "  " + clock(Date.now() - voice.started);
+    more.classList.remove("on");
     return;
   }
-  line.textContent = said || (near ? T("{0}:按 A", T(near.name))
-                                   : (brick.state().busy ? T(brick.state().busy) : ""));
+  if (said) {
+    if (!pages.length) pages = cutToPages(line, said);
+    line.textContent = pages[Math.min(page, pages.length - 1)];
+    more.classList.toggle("on", page + 1 < pages.length);
+    return;
+  }
+  more.classList.remove("on");
+  line.textContent = near ? T("{0}:按 A", T(near.name))
+                          : (brick.state().busy ? T(brick.state().busy) : "");
 }
 
 /* What NIKI has just said, from the stream. Her words are kept; the owner's own are not

@@ -4228,13 +4228,14 @@ page_voice = PageVoice()
 
 
 def last_message() -> dict | None:
-    """The newest message, cut to what a dialogue box can hold. The page uses it to have
-    NIKI say what has just come in where she stands, rather than only in the messages."""
+    """The newest message. The page uses it to have NIKI say what has just come in where
+    she stands, rather than only in the messages. It is cut long rather than short: the
+    room turns it into pages, and anything past this is still whole in the messages."""
     if not inbox.messages:
         return None
     newest = inbox.messages[-1]
     return {"role": newest.get("role", ""), "title": newest.get("title", ""),
-            "time": newest.get("time", 0), "text": (newest.get("text") or "")[:600]}
+            "time": newest.get("time", 0), "text": (newest.get("text") or "")[:2000]}
 
 
 def ui_state() -> dict:
