@@ -323,6 +323,7 @@ async function start() {
   paintBar();
   listen();
   setInterval(paintBar, 20000);
+  media.watchForFinds();        // a search landing puts its list up, as the office does
   await go(room.office());
 }
 

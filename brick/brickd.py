@@ -903,6 +903,7 @@ class TV:
         self.now = None                 # {"id", "title", "pos", "duration", "paused"} while playing
         self.results: list = []         # the last search: [{"id", "title", "duration", "channel"}]
         self.query = ""
+        self.found_at = 0.0             # when that search landed, for a screen to notice
         self.history: list = []         # watched, newest first, with the position reached
         self.height = 480
         self.volume = 100
@@ -1017,7 +1018,7 @@ class TV:
         results = self._ask({"op": "search", "query": query, "count": count})["results"]
         for video in results:
             video["title"] = drawable(video["title"]) or video["id"]
-        self.query, self.results = query, results
+        self.query, self.results, self.found_at = query, results, time.time()
         return results
 
     @staticmethod
@@ -1268,7 +1269,7 @@ class Music:
         self.process = None
         self.queue: list = []           # the songs of the search being played
         self.index = 0
-        self.query, self.results = "", []
+        self.query, self.results, self.found_at = "", [], 0.0
         self.now = None                 # {"id", "title", "pos", "duration", "paused"}
         self.loading = ""
         self.last_error = ""
@@ -1286,7 +1287,7 @@ class Music:
         results = tv._ask({"op": "search", "query": query, "count": count}).get("results") or []
         for video in results:
             video["title"] = drawable(video.get("title") or "")
-        self.query, self.results = query, results
+        self.query, self.results, self.found_at = query, results, time.time()
         return results
 
     def play(self, index: int, songs=None) -> None:
@@ -1475,10 +1476,12 @@ def tv_command(body: dict) -> dict:
         elif screen.foreground and office is not None:
             with screen.lock:
                 office.show_tv_results()
-        return {"ok": True, "shown_on_screen": bool(screen.foreground), "results": results,
+        # The page in the browser is a screen too: it watches for `tv.found` to change and
+        # puts the list up itself, the way the office opens its menu.
+        return {"ok": True, "shown_on_screen": looking(), "results": results,
                 "note": "the owner picks one on the Brick; do not start one yourself"}
     if action == "play":
-        if not screen.foreground:
+        if not looking():
             raise ValueError("the Muse screen is closed; the TV only plays while the owner has it open")
         wanted = str(body.get("video") or "").strip()
         if not wanted:
@@ -1518,7 +1521,7 @@ def jukebox_command(body: dict) -> dict:
         if screen.foreground and office is not None and not tv.on_screen:
             with screen.lock:
                 office.show_songs()
-        return {"ok": True, "shown_on_screen": bool(screen.foreground), "results": songs,
+        return {"ok": True, "shown_on_screen": looking(), "results": songs,
                 "note": "the owner picks one on the Brick; do not start one yourself"}
     if action == "play":
         channel = jukebox.find(str(body.get("channel") or ""))
@@ -4256,6 +4259,30 @@ VOICE_PURPOSES = ("tv", "mail", "find", "rework", "add", "redo", "music", "calen
 page_voice = PageVoice()
 
 
+_watchers = 0
+_watchers_lock = threading.Lock()
+
+
+def ui_open() -> bool:
+    """Is the page in front? One is counted while its event stream is connected, which it
+    keeps open for as long as it is on screen. The Brick's own screen and the page are the
+    two ways the owner looks at Muse, and most things that ask "is anyone looking" mean
+    either of them."""
+    with _watchers_lock:
+        return _watchers > 0
+
+
+def _watching(by: int) -> None:
+    global _watchers
+    with _watchers_lock:
+        _watchers = max(0, _watchers + by)
+
+
+def looking() -> bool:
+    """The owner has Muse in front of them, on the Brick's screen or in the browser."""
+    return bool(screen.foreground) or ui_open()
+
+
 def leave_browser() -> None:
     """Ask the browser to quit, and wait for it to let go of the display.
 
@@ -4321,8 +4348,11 @@ def ui_state() -> dict:
             # the waiting question carries a threading.Event, which is not for the page
             "ask": {"question": ask["question"], "options": list(ask["options"])} if ask else None,
             "jukebox": hooks.jukebox_state(),
-            "music": hooks.music_state(),
-            "tv": {"loading": hooks.tv_loading(), "background": hooks.tv_background()},
+            "music": {**hooks.music_state(), "found": music.found_at, "results": len(music.results)},
+            # `found` is when a search last landed: the page watches it and puts the list
+            # up, the way the office opens its menu when Muse has looked something up.
+            "tv": {"loading": hooks.tv_loading(), "background": hooks.tv_background(),
+                   "found": tv.found_at, "results": len(tv.results)},
             "workers": hooks.workers()}
 
 
@@ -4840,6 +4870,7 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "text/event-stream; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.end_headers()
+            _watching(+1)               # one page in front, for as long as it listens
             last, beat = None, 0.0
             while True:
                 data = json.dumps(ui_state(), ensure_ascii=False)
@@ -4857,6 +4888,8 @@ class Handler(BaseHTTPRequestHandler):
             pass
         except Exception as err:
             log("event stream failed:", repr(err))
+        finally:
+            _watching(-1)
 
     def _serve(self) -> None:
         path, _, query = self.path.partition("?")

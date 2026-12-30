@@ -113,8 +113,10 @@ function songs() {
         this.box = null;
         return;
       }
+      listOpen = true;
       this.box = list(into, rows);
     },
+    leave() { listOpen = false; },
     async key(name) {
       if (name === "x") {
         await brick.post("media", {action: "music_pause"});
@@ -170,6 +172,7 @@ function tvList(title, pick) {
         return;
       }
       this.videos = videos;
+      listOpen = true;
       this.box = list(into, videos.map(video => row({
         tint: "#a4662f", name: video.title || video.id,
         under: video.channel || (video.pos ? T("看到 {0}", clock(video.pos)) : ""),
@@ -177,6 +180,7 @@ function tvList(title, pick) {
         go: () => { location.href = youtube(video); },
       })));
     },
+    leave() { listOpen = false; },
     async key(name) {
       if (name !== "x" && name !== "y") return false;
       const video = (this.videos || [])[[...this.box.children].findIndex(r => r.classList.contains("on"))];
@@ -191,5 +195,24 @@ function tvList(title, pick) {
 const results = () => tvList(T("搜尋結果"), tv => tv.results || []);
 const history = () => tvList(T("看過的影片"), tv => tv.history || []);
 
-return {jukebox, volume, songs, results, history};
+/* When NIKI has looked something up, the list comes up by itself: the office opens a menu
+ * over the room when a search lands, and this is that. What was already found when the
+ * page opened is not news. */
+let listOpen = false;       /* one of these lists is the screen: replace it, do not stack */
+
+function watchForFinds() {
+  let seenTv = (brick.state().tv || {}).found || 0;
+  let seenSongs = (brick.state().music || {}).found || 0;
+  brick.onState(now => {
+    const tv = now.tv || {}, song = now.music || {};
+    const freshTv = (tv.found || 0) > seenTv, freshSongs = (song.found || 0) > seenSongs;
+    seenTv = Math.max(seenTv, tv.found || 0);
+    seenSongs = Math.max(seenSongs, song.found || 0);
+    const screen = freshTv && tv.results ? results()
+                 : freshSongs && song.results ? songs() : null;
+    if (screen) (listOpen ? brick.replace : brick.go)(screen);
+  });
+}
+
+return {jukebox, volume, songs, results, history, watchForFinds};
 })();
