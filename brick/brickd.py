@@ -4185,7 +4185,10 @@ class PageVoice:
                 log("could not start recording:", err)
                 raise ValueError("the microphone could not be opened") from err
             self.started = time.time()
-            screen.dictation = purpose if purpose in VOICE_PURPOSES else True
+            # No purpose at all is a message, nothing more: that is what holding the button
+            # and talking has always been. A truthy `dictation` means a dictated errand, and
+            # would have Muse open a folder and read the words back.
+            screen.dictation = (purpose if purpose in VOICE_PURPOSES else bool(purpose))
             screen.voice_target = target
             self.cap = threading.Timer(VoiceNote.MAX_S, self.send)
             self.cap.daemon = True
