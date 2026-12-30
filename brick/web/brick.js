@@ -282,6 +282,26 @@ function list(into, rows) {
   return box;
 }
 
+/* A line that says what just happened and then gets out of the way. A screen that has
+ * somewhere of its own to put it says so with onLine (the room has NIKI's dialogue box,
+ * which is where she speaks); anywhere else it is a strip along the bottom. */
+let liner = null;
+function onLine(fn) { liner = fn; }
+
+let flashOut = 0;
+function flash(text) {
+  if (liner && liner(text)) return;
+  let node = document.getElementById("flash");
+  if (!node) {
+    node = Object.assign(document.createElement("div"), {id: "flash"});
+    document.body.appendChild(node);
+  }
+  node.textContent = text;
+  node.classList.add("on");
+  clearTimeout(flashOut);
+  flashOut = setTimeout(() => node.classList.remove("on"), 2400);
+}
+
 function when(seconds) {
   if (!seconds) return "";
   const then = new Date(seconds * 1000), now = new Date();
@@ -302,5 +322,5 @@ async function start() {
 }
 
 return {get, post, T, onState, state: () => state, go, back, replace, show,
-        row, list, esc, when, start, focusIn, move};
+        row, list, esc, when, flash, onLine, start, focusIn, move};
 })();

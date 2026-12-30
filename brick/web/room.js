@@ -54,12 +54,10 @@ function office() {
         `<div class="room"><canvas id="room" width="${plan.cols * plan.tile}" height="${plan.rows * plan.tile}"></canvas></div>` +
         `<div class="say"><p class="line" id="line"></p>` +
         `<p class="keys">${brick.esc(T("方向鍵 移動"))} · <b>A</b> ${brick.esc(T("互動"))} · ` +
+        `<b>X</b> ${brick.esc(T("說話"))} · ` +
         `<b>SELECT</b> ${brick.esc(T("訊息"))} · <b>START</b> ${brick.esc(T("選單"))}</p></div>`;
       this.box = null;
-      /* Coming back from a menu the room is drawn afresh: put the prompt back at once,
-       * since the loop below only writes the line when what is in reach changes. */
-      document.getElementById("line").textContent =
-        near ? T("{0}:按 A", T(near.name)) : (brick.state().busy ? T(brick.state().busy) : "");
+      setLine(near);            /* back from a menu: the prompt goes up again at once */
       const canvas = document.getElementById("room");
       const paint = canvas.getContext("2d");
       paint.imageSmoothingEnabled = false;        /* pixel art stays pixel art */
@@ -74,24 +72,30 @@ function office() {
         const found = nearest(niki, plan);
         if (found !== near) {
           near = found;
-          document.getElementById("line").textContent =
-            near ? T("{0}:按 A", T(near.name)) : (brick.state().busy ? T(brick.state().busy) : "");
+          said = "";                      /* walking away ends what she was saying */
+          setLine(near);
         }
         draw(paint, plan, niki, near);
         raf = requestAnimationFrame(frame);
       };
       raf = requestAnimationFrame(frame);
 
-      this.leave = () => { cancelAnimationFrame(raf); stop && stop(); };
-      stop = brick.onState(() => {
-        if (!near) document.getElementById("line").textContent =
-          brick.state().busy ? T(brick.state().busy) : "";
+      this.leave = () => { cancelAnimationFrame(raf); stop && stop(); brick.onLine(null); };
+      stop = brick.onState(() => setLine(near));
+      /* Anything the rest of the page would have flashed along the bottom is said here
+       * instead: this is where NIKI speaks. */
+      brick.onLine(text => {
+        if (!document.getElementById("line")) return false;
+        said = text;
+        setLine(near);
+        return true;
       });
     },
 
     key(name) {
       if (DIRS[name]) { held = name; holdFor(name, () => { if (held === name) held = null; }); return true; }
       if (name === "a") { if (near) openStation(near); return true; }
+      if (name === "x") { brick.go(screens.talk()); return true; }
       if (name === "select") { brick.go(screens.messages()); return true; }
       if (name === "start") { brick.go(screens.index()); return true; }
       if (name === "b") return true;      /* the room is the bottom of the stack */
@@ -103,6 +107,17 @@ function office() {
 }
 
 const DIRS = {up: 1, down: 1, left: 1, right: 1};
+
+/* One writer for the dialogue box, so nothing wipes anything else. What NIKI has just
+ * said wins while she stands still; otherwise it is what is within reach, and failing
+ * that whatever she is busy with. */
+let said = "";
+function setLine(near) {
+  const line = document.getElementById("line");
+  if (!line) return;
+  line.textContent = said || (near ? T("{0}:按 A", T(near.name))
+                                   : (brick.state().busy ? T(brick.state().busy) : ""));
+}
 
 /* She walks while the button is down and stops when it comes up, so the release above is
  * what ends a step. This is only the safety net for a release that never arrives (a button
@@ -214,7 +229,7 @@ const ACTIONS = {
   calendar_view: () => brick.go(screens.simple("calendar", T("行事曆"))),
   config: () => brick.go(screens.settings()),
   computer: () => brick.go(screens.tasks()),
-  new_task: () => brick.go(screens.tasks()),
+  new_task: () => brick.go(screens.talk("task")),   /* say the task; it becomes a folder */
   progress: () => brick.state().progress || T("現在沒有在跑的工作。"),
   mail_tidy: async () => {
     await brick.post("say", {action: "tidy_mail"});
@@ -234,12 +249,11 @@ async function chooseMenu(station, item) {
   if (line) await sayInRoom(line);
 }
 
-/* Close the menu and put the words in the room's dialogue box. The room keeps its own
- * `near`, so its loop will not overwrite the line until NIKI walks somewhere else. */
+/* Close the menu and put the words in the room's dialogue box. They stay up until NIKI
+ * walks somewhere else. */
 async function sayInRoom(text) {
   await brick.back();
-  const line = document.getElementById("line");
-  if (line) line.textContent = text;
+  brick.flash(text);
 }
 
 return {office, openStation};

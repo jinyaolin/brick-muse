@@ -125,9 +125,7 @@ function index() {
 function messages() {
   return {
     where: T("訊息"),
-    /* no way to write back yet: that wants a text field and the browser's on-screen
-     * keyboard, which is its own piece of work. Reading comes first. */
-    hints: [["↑↓", T("捲動")], ["A", T("回到最新")]],
+    hints: [["↑↓", T("捲動")], ["A", T("回到最新")], ["X", T("說話")]],
     async render(into) {
       const got = await brick.get("messages", {limit: 60});
       into.innerHTML = "";
@@ -153,7 +151,76 @@ function messages() {
       if (name === "up") { view.scrollTop -= 220; return true; }
       if (name === "down") { view.scrollTop += 220; return true; }
       if (name === "a") { view.scrollTop = view.scrollHeight; return true; }
+      if (name === "x") { brick.go(talk()); return true; }
       return false;
+    },
+  };
+}
+
+/* -- answering ------------------------------------------------------------- */
+
+/* The owner answers by speaking. The Brick's on-screen keyboard draws its letters from
+ * the browser's XKB layouts, so it can write English and not a word of Chinese; the
+ * microphone has no such limit, and it is how the office has always taken an answer.
+ * brickd records -- A sends what was said, B throws it away. */
+function talk(purpose, target) {
+  return {
+    where: T("跟 NIKI 說話"),
+    hints: [["A", T("送出")], ["B", T("取消")]],
+    async render(into) {
+      into.innerHTML = `<div class="talk"><p class="big" id="talk-line">${esc(T("聆聽中…"))}</p>`
+        + `<p class="clock" id="talk-clock">0:00</p>`
+        + `<p class="quiet">${esc(T("說完按 A 送出,按 B 取消。"))}</p></div>`;
+      this.box = null;
+      this.sent = false;
+      const line = document.getElementById("talk-line");
+      try {
+        const got = await brick.post("say", {action: "listen", purpose: purpose || "", target});
+        this.started = (got.started || 0) * 1000;
+      } catch (err) {
+        this.failed = true;
+        line.textContent = T("麥克風打不開。");
+        document.getElementById("talk-clock").textContent = "";
+        return;
+      }
+      const clock = document.getElementById("talk-clock");
+      this.tick = setInterval(() => {
+        const s = Math.max(0, Math.round((Date.now() - this.started) / 1000));
+        clock.textContent = Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+      }, 250);
+      // Brickd stops a note at its length cap on its own; follow it rather than count here.
+      this.stop = brick.onState(now => {
+        if (!this.sent && now.voice && !now.voice.recording) this.done(T("送出了。"));
+      });
+    },
+
+    /* The screen behind this one is drawn first and the word comes after: the room writes
+     * its own line as it is drawn, and would wipe anything put there before. */
+    async done(text) {
+      this.sent = true;
+      clearInterval(this.tick);
+      this.stop && this.stop();
+      await brick.back();
+      brick.flash(text);
+    },
+
+    leave() { clearInterval(this.tick); this.stop && this.stop(); },
+
+    async key(name) {
+      if (this.failed) return false;         /* nothing is running: B goes back as usual */
+      if (name === "a") {
+        this.sent = true;                    /* before the await, so the stream does not race */
+        await brick.post("say", {action: "send"});
+        await this.done(T("送出了。"));
+        return true;
+      }
+      if (name === "b") {
+        this.sent = true;
+        await brick.post("say", {action: "cancel"});
+        await this.done(T("取消了。"));
+        return true;
+      }
+      return true;                           /* while it listens, nothing else happens */
     },
   };
 }
@@ -376,5 +443,5 @@ function languageList(got) {
   };
 }
 
-return {index, messages, cabinet, tasks, settings, simple, document: document_, markdown};
+return {index, messages, talk, cabinet, tasks, settings, simple, document: document_, markdown};
 })();

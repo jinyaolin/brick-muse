@@ -460,5 +460,12 @@
  "現在沒有在跑的工作。": "Nothing is running right now.",
  "這個還沒有搬到新畫面。": "This one has not moved to the new screen yet.",
  "選單": "Menu",
- "還沒有整理過。": "Nothing has been tidied yet."
+ "還沒有整理過。": "Nothing has been tidied yet.",
+ "取消": "Cancel",
+ "取消了。": "Dropped.",
+ "聆聽中…": "Listening…",
+ "說完按 A 送出,按 B 取消。": "Press A to send when you are done, B to drop it.",
+ "說話": "Speak",
+ "送出": "Send",
+ "送出了。": "Sent."
 }

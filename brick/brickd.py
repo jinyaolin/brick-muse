@@ -2751,7 +2751,7 @@ class Hooks:
             log("could not start recording:", err)
             screen.office.say("系統", "麥克風打不開。")
             return
-        screen.dictation = purpose if purpose in ("tv", "mail", "find", "rework", "add", "redo", "music", "calendar", "goal") else True
+        screen.dictation = purpose if purpose in VOICE_PURPOSES else True
         screen.voice_target = target        # the project to rework, or the task to add to
         screen.hands_free = purpose
         screen.office.mood = "listening"
@@ -4146,6 +4146,75 @@ def input_loop() -> None:
 
 # -- HTTP ---------------------------------------------------------------------
 
+class PageVoice:
+    """A voice note the page starts and ends.
+
+    The office's own recorder lives on `screen` and is driven by the screen's loop: Y
+    holds it open, `voice_tick` watches the length, and the loop's buttons end it. While
+    the browser has the display that loop is not running at all, so a note started from
+    the page keeps its own recorder and its own watchdog for the length cap.
+
+    Where it goes is the office's business, not a second answer: `screen.dictation` and
+    `screen.voice_target` are set exactly as `listen_now` sets them, and `send_voice_note`
+    reads them to decide whether this was a task, a calendar entry or just a message.
+    """
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.recorder: VoiceNote | None = None
+        self.started = 0.0              # wall clock, so the page can count the seconds
+        self.cap: threading.Timer | None = None
+
+    def state(self) -> dict:
+        with self.lock:
+            # The start, not the seconds: a number that climbs would make the event
+            # stream see a change on every tick for as long as the recording lasts.
+            return {"recording": self.recorder is not None, "started": self.started}
+
+    def start(self, purpose: str = "", target=None) -> None:
+        with self.lock:
+            if self.recorder is not None:
+                return                  # already listening: not an error, just the same state
+            if call.active():
+                raise ValueError("a call is going on")
+            if screen.recorder is not None:
+                raise ValueError("the screen is already recording")
+            try:
+                self.recorder = VoiceNote()
+            except OSError as err:
+                log("could not start recording:", err)
+                raise ValueError("the microphone could not be opened") from err
+            self.started = time.time()
+            screen.dictation = purpose if purpose in VOICE_PURPOSES else True
+            screen.voice_target = target
+            self.cap = threading.Timer(VoiceNote.MAX_S, self.send)
+            self.cap.daemon = True
+            self.cap.start()
+
+    def _take(self) -> VoiceNote | None:
+        with self.lock:
+            recorder, self.recorder, self.started = self.recorder, None, 0.0
+            if self.cap is not None:
+                self.cap.cancel()
+                self.cap = None
+        return recorder
+
+    def send(self) -> None:
+        recorder = self._take()
+        if recorder is not None:
+            threading.Thread(target=send_voice_note, args=(recorder,), daemon=True).start()
+
+    def cancel(self) -> None:
+        recorder = self._take()
+        if recorder is not None:
+            recorder.cancel()
+            screen.dictation = False
+
+
+VOICE_PURPOSES = ("tv", "mail", "find", "rework", "add", "redo", "music", "calendar", "goal")
+page_voice = PageVoice()
+
+
 def ui_state() -> dict:
     """Everything the page redraws itself from, in one small answer: it is asked for
     several times a second by the event stream, so nothing slow belongs here."""
@@ -4163,6 +4232,7 @@ def ui_state() -> dict:
             "busy": hooks.busy_text(),
             "progress": hooks.progress_text(),
             "listening": hooks.listening_for(),
+            "voice": page_voice.state(),
             "organizing": hooks.organizing(),
             # the waiting question carries a threading.Event, which is not for the page
             "ask": {"question": ask["question"], "options": list(ask["options"])} if ask else None,
@@ -4345,8 +4415,18 @@ def ui_api(method: str, name: str, body: dict) -> dict:
             hooks.quick_muse(prompt, str(body.get("label") or "")[:60])
         elif action == "answer":            # the waiting brick.ask
             hooks.answer_ask(body.get("index"))
+        # Speaking is how the owner answers: the Brick's keyboard comes from the
+        # browser's XKB layouts, which have letters and no way to write Chinese. The
+        # page starts the recording, says how long it has been going, and ends it.
         elif action == "listen":
-            hooks.listen_now(str(body.get("purpose") or "task"), body.get("target"))
+            page_voice.start(str(body.get("purpose") or ""), body.get("target"))
+            return {"ok": True, **page_voice.state()}
+        elif action == "send":
+            page_voice.send()
+            return {"ok": True, **page_voice.state()}
+        elif action == "cancel":
+            page_voice.cancel()
+            return {"ok": True, **page_voice.state()}
         elif action == "dictate":
             hooks.arm_dictation()
         elif action == "organize":
@@ -4354,8 +4434,8 @@ def ui_api(method: str, name: str, body: dict) -> dict:
         elif action == "tidy_mail":
             hooks.tidy_mail()
         else:
-            raise ValueError("action must be one of ask, quick, answer, listen, dictate, "
-                             "organize, tidy_mail")
+            raise ValueError("action must be one of ask, quick, answer, listen, send, "
+                             "cancel, dictate, organize, tidy_mail")
         return {"ok": True}
 
     if name == "settings":
