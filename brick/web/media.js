@@ -133,16 +133,33 @@ function songs() {
 
 /* -- the TV ---------------------------------------------------------------- */
 
-/* Sound only, and said so rather than left to be discovered: the browser has the screen. */
-async function watch(video, start) {
+/* Three ways to watch, because the display can only belong to one thing at a time.
+ *
+ * A: YouTube's own page, here in the browser. Its player has its own full screen, and the
+ *    browser has the GStreamer behind it (libav decodes H.264 and VP9) -- B comes back.
+ *    Whether this machine is quick enough for it is a thing to find out, not to assume.
+ * X: the sound only, with the page left where it is: mpv plays with no video output at
+ *    all, so it never goes near the screen the browser is holding.
+ * Y: the picture, on the Brick's own screen. The browser quits, the Muse screen opens and
+ *    plays it the way it always has, and when it ends the screen comes back to the page.
+ */
+const youtube = video => "https://m.youtube.com/watch?v=" + encodeURIComponent(video.id)
+  + (video.pos ? "&t=" + Math.floor(video.pos) : "");
+
+async function listen(video, start) {
   await brick.post("media", {action: "tv_play", video, start: start || 0, background: true});
   brick.flash(T("只有聲音:畫面在瀏覽器手上。"));
+}
+
+async function watchHere(video, start) {
+  brick.flash(T("把畫面交給影片,看完回到這裡。"), true);
+  await brick.post("media", {action: "tv_play", video, start: start || 0, here: true});
 }
 
 function tvList(title, pick) {
   return {
     where: title,
-    hints: [["A", T("播放")]],
+    hints: [["A", T("看 YouTube")], ["X", T("只聽聲音")], ["Y", T("在機器螢幕上看")]],
     async render(into) {
       const got = (await brick.get("media")).tv;
       const videos = pick(got);
@@ -152,12 +169,21 @@ function tvList(title, pick) {
         this.box = null;
         return;
       }
+      this.videos = videos;
       this.box = list(into, videos.map(video => row({
         tint: "#a4662f", name: video.title || video.id,
         under: video.channel || (video.pos ? T("看到 {0}", clock(video.pos)) : ""),
         side: video.duration ? clock(video.duration) : "",
-        go: () => watch(video, video.pos || 0),
+        go: () => { location.href = youtube(video); },
       })));
+    },
+    async key(name) {
+      if (name !== "x" && name !== "y") return false;
+      const video = (this.videos || [])[[...this.box.children].findIndex(r => r.classList.contains("on"))];
+      if (!video) return true;
+      if (name === "x") await listen(video, video.pos || 0);
+      else await watchHere(video, video.pos || 0);
+      return true;
     },
   };
 }

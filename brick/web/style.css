@@ -167,15 +167,22 @@ body { display: flex; flex-direction: column; }
 body.bare #bar, body.bare #hint { display: none; }
 body.bare #view { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
 
-.room { flex: none; line-height: 0; }
-.room canvas { width: 100%; height: auto; display: block; image-rendering: pixelated; }
+.room { flex: none; line-height: 0; text-align: center; }
+/* The browser hands the page a smaller surface than the screen (620x465 CSS pixels on the
+   Brick, at a scale of 1.65), so the room may not simply have all the width it likes: the
+   box under it needs three lines to be worth reading. Height first, width follows. */
+.room canvas {
+  max-width: 100%; max-height: calc(100vh - 160px);
+  width: auto; height: auto;
+  display: inline-block; image-rendering: pixelated;
+}
 
 .say {
   flex: 1; min-height: 0;
   margin: 8px;
   /* Room at the bottom for the one line that says R shows the buttons, which sits over
      it rather than in it: the words are what the box is for. */
-  padding: 14px 20px 28px;
+  padding: 12px 18px 26px;
   border: 4px solid var(--ink);
   border-radius: 14px;
   background: var(--paper);
@@ -183,7 +190,7 @@ body.bare #view { padding: 0; overflow: hidden; display: flex; flex-direction: c
 }
 /* A fixed height, which is what lets the page be cut to fit it: overflowing is measured,
    never shown. */
-.say .line { flex: 1; min-height: 0; overflow: hidden; font-size: 24px; line-height: 1.45;
+.say .line { flex: 1; min-height: 0; overflow: hidden; font-size: 23px; line-height: 1.4;
              white-space: pre-wrap; }
 .say .keys { font-size: 17px; color: var(--quiet); }
 .say .keys b { color: var(--ink); }

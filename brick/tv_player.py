@@ -115,10 +115,9 @@ def main() -> int:
     handle = mpv.mpv_create()
     headers = job.get("headers") or {}
     options = {
+        # vo "null": sound only, and nothing is ever drawn -- for when something else has
+        # the screen (the browser). The video track is dropped once the file is loaded.
         "vo": job.get("vo") or "sdl", "ao": job.get("ao") or "sdl", "force-window": "no",
-        # "no": sound only, and no window is ever opened -- for when something else has
-        # the screen. "video on" later brings the picture back.
-        "vid": job.get("vid") or "1",
         "ytdl": "no", "hwdec": "no", "fullscreen": "yes", "keepaspect": "yes",
         "input-default-bindings": "no", "input-vo-keyboard": "no", "osc": "no",
         # Keep what was fetched, so a short jump either way needs no new connection.
@@ -205,6 +204,8 @@ def main() -> int:
                 audio_added = True
                 if command("audio-add", job["audio"], "select") < 0:
                     say(note="the sound track was refused")
+            if (job.get("vo") or "sdl") == "null":   # sound only: stop decoding the picture
+                mpv.mpv_set_property_string(handle, b"vid", b"no")
             say(loaded=True, vo=prop("current-vo"), ao=prop("current-ao"),
                 size=f"{prop('width')}x{prop('height')}", fps=prop("container-fps"))
         elif event.event_id == EVENT_LOG and event.data:

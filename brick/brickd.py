@@ -163,6 +163,7 @@ CMD_TO_RUN = Path("/tmp/cmd_to_run.sh")             # how MainUI itself hands th
 # needs under /app/api/. Not /ui/, which already means something here (/ui/run, /ui/close are
 # how the daemon is told to show or hide the screen), and a path must not mean two things.
 UI_DIR = BM / "web"
+UI_URL = "http://127.0.0.1:8377/app/"               # the page, for handing the screen back to it
 UI_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript",
             ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png",
             ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2",
@@ -1049,7 +1050,11 @@ class TV:
             job = {"video": info["video"], "audio": info["audio"], "headers": info["headers"],
                    "start": start, "volume": self.volume}
             if background:
-                job["vid"] = "no"           # mpv opens no window: sound only, from the first frame
+                # No video output at all, so mpv never goes near the screen. The video
+                # track stays selected until the file is loaded: a stream whose sound is
+                # a separate track is only added then, and with nothing selected mpv ends
+                # the file before it gets that far ("No video or audio streams selected").
+                job["vo"] = "null"
             title = drawable(str(info.get("title") or video.get("title") or video["id"])[:90])
             if self.active and not video.get("title"):
                 self.send("text 即將播放:" + title[:24])
@@ -2745,6 +2750,30 @@ class Hooks:
         time.sleep(0.7)                     # let the screen close and its last frame land
         subprocess.run(["killall", "-9", "MainUI"], check=False)   # it ignores a polite TERM
 
+    def tv_watch_here(self, video: dict, start: float = 0.0) -> None:
+        """Watch it on the Brick's own screen, picture and all, when the page asked for it.
+
+        The browser and the video player both draw through DRM, and only one of them can
+        have the display. So the browser is asked to quit (its launcher's loop ends with
+        it and MainUI comes back), the Muse screen opens, and the video plays there the
+        way it always has. When it ends the screen is handed back to the page, so the
+        owner lands where they left off.
+        """
+        def run() -> None:
+            leave_browser()
+            threading.Thread(target=screen.run, daemon=True).start()
+            time.sleep(1.0)                 # the screen takes the framebuffer first
+            try:
+                tv.play(video, start)
+            except Exception as err:
+                screen.office.say("系統", f"電視播不出來:{str(err)[:120]}")
+                return
+            while tv.loading or tv.active:  # back to the page once it is over
+                time.sleep(1.0)
+            self.browse(UI_URL)
+
+        threading.Thread(target=run, daemon=True).start()
+
     def arm_dictation(self) -> None:
         screen.dictation = True
 
@@ -4227,6 +4256,35 @@ VOICE_PURPOSES = ("tv", "mail", "find", "rework", "add", "redo", "music", "calen
 page_voice = PageVoice()
 
 
+def leave_browser() -> None:
+    """Ask the browser to quit, and wait for it to let go of the display.
+
+    Its launcher runs it in a loop and breaks out on any exit but 75, so a polite TERM
+    ends the app and MainUI comes back. Nothing here knows the process by name: the
+    launcher starts it as ./bin/wpe-tsp, which neither pgrep -x nor killall matches.
+    """
+    gone = []
+    for entry in Path("/proc").iterdir():
+        if not entry.name.isdigit():
+            continue
+        try:
+            line = (entry / "cmdline").read_bytes().decode("utf-8", "replace")
+        except OSError:
+            continue
+        if "bin/wpe-tsp" in line:
+            try:
+                os.kill(int(entry.name), signal.SIGTERM)
+                gone.append(int(entry.name))
+            except OSError:
+                pass
+    for _ in range(50):                     # up to five seconds for the display to be free
+        if not any(Path(f"/proc/{pid}").exists() for pid in gone):
+            break
+        time.sleep(0.1)
+    if gone:
+        log("the browser was asked to let the screen go:", gone)
+
+
 def last_message() -> dict | None:
     """The newest message. The page uses it to have NIKI say what has just come in where
     she stands, rather than only in the messages. It is cut long rather than short: the
@@ -4431,8 +4489,11 @@ def ui_api(method: str, name: str, body: dict) -> dict:
             video = body.get("video")
             if not isinstance(video, dict):
                 raise ValueError("video is required")
-            # The page asks for sound only: the browser is holding the display.
-            hooks.tv_play(video, float(body.get("start") or 0.0), bool(body.get("background")))
+            start = float(body.get("start") or 0.0)
+            if body.get("here"):            # the picture too: the display goes back to the Brick
+                hooks.tv_watch_here(video, start)
+            else:                           # sound only: the browser is holding the display
+                hooks.tv_play(video, start, bool(body.get("background")))
         elif action == "tv_search":
             hooks.arm_tv_search()
         elif action == "jukebox_play":
