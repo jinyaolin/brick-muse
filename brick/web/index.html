@@ -1,127 +1,32 @@
 <!DOCTYPE html>
-<!-- The page that will become the Muse screen. For now it is the bench the rest is built
-     on: it proves the Brick serves files, that /app/api/ answers, that the event stream
-     pushes, and it names every key the browser hands a page (which is what the browser's
-     app mode has to get right). -->
+<!-- The Muse screen. Served by brickd at /app/, read in the browser's app mode, where every
+     button of the console arrives here as a key (see keys.html, the bench that measured it). -->
+<html lang="zh-TW">
 <meta charset="utf-8">
 <title>Brick</title>
 <meta name="viewport" content="width=1024, initial-scale=1">
-<style>
-  :root { color-scheme: light; --ink: #26282f; --paper: #faf8f2; --rule: #ced0d6;
-          --quiet: #686c7a; --good: #3f7a52; --bad: #a4433a; }
-  * { box-sizing: border-box; }
-  body { margin: 0; font: 16px/1.5 system-ui, sans-serif; color: var(--ink);
-         background: var(--paper); }
-  header { display: flex; align-items: baseline; gap: 16px; padding: 12px 20px;
-           border-bottom: 1px solid var(--rule); }
-  h1 { font-size: 20px; margin: 0; }
-  #link { font-size: 14px; color: var(--quiet); }
-  #link.on { color: var(--good); } #link.off { color: var(--bad); }
-  main { display: grid; grid-template-columns: 1fr 1fr; gap: 0; height: calc(100vh - 49px); }
-  section { padding: 14px 20px; overflow: auto; }
-  section + section { border-left: 1px solid var(--rule); }
-  h2 { font-size: 14px; letter-spacing: .04em; text-transform: uppercase;
-       color: var(--quiet); margin: 0 0 10px; }
-  pre { margin: 0; font: 13px/1.45 ui-monospace, monospace; white-space: pre-wrap;
-        word-break: break-word; }
-  .keys { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
-  .keys b { font: 600 13px ui-monospace, monospace; padding: 3px 8px; border-radius: 5px;
-            background: #e9ebe4; }
-  .keys b.hot { background: var(--ink); color: var(--paper); }
-  ul { list-style: none; margin: 0; padding: 0; }
-  li { padding: 3px 0; }
-  a { color: inherit; }
-</style>
+<link rel="stylesheet" href="style.css">
 
-<header>
-  <h1>Brick</h1>
-  <span id="link">connecting…</span>
+<header id="bar">
+  <span class="where" id="where">Brick</span>
+  <span class="spacer"></span>
+  <span class="chip" id="link">…</span>
+  <span class="chip" id="battery"></span>
+  <span id="clock"></span>
 </header>
 
-<main>
-  <section>
-    <h2>What the buttons become</h2>
-    <div class="keys" id="keys"></div>
-    <p id="tally" style="font:600 14px ui-monospace,monospace; margin:0 0 10px">
-      keydown 0 · pointer 0 · click 0 · wheel 0</p>
-    <pre id="keylog">press a button</pre>
-  </section>
-  <section>
-    <h2>State</h2>
-    <pre id="state">waiting for the first event…</pre>
-    <h2 style="margin-top:18px">Endpoints</h2>
-    <ul id="api"></ul>
-  </section>
-</main>
+<main id="view"><p class="loading">…</p></main>
 
-<script>
-// Every key the browser's app mode is meant to deliver. The browser maps the physical
-// buttons onto these names, so a page never has to know about a gamepad.
-const KEYS = ["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Enter", "Escape",
-              "F13", "F14", "F15", "F16", "F17", "F18"];
-const seen = new Set();
-const keysEl = document.getElementById("keys"), keylog = document.getElementById("keylog");
+<footer id="hint"></footer>
 
-function drawKeys() {
-  keysEl.innerHTML = "";
-  for (const k of KEYS) {
-    const b = document.createElement("b");
-    b.textContent = k;
-    if (seen.has(k)) b.className = "hot";
-    keysEl.appendChild(b);
-  }
-}
-drawKeys();
+<div id="ask" hidden>
+  <div class="card">
+    <p class="q" id="askq"></p>
+    <div class="list" id="asko"></div>
+  </div>
+</div>
 
-const log = [];
-const tally = {key: 0, pointer: 0, click: 0, wheel: 0};
-
-function record(kind, key, code, show) {
-  tally[kind] = (tally[kind] || 0) + 1;
-  if (show) {
-    log.unshift(`${new Date().toLocaleTimeString()}  ${kind}  ${key}${code ? "  code=" + code : ""}`);
-    keylog.textContent = log.slice(0, 12).join("\n");
-  }
-  document.getElementById("tally").textContent =
-    `keydown ${tally.key} · pointer ${tally.pointer} · click ${tally.click} · wheel ${tally.wheel}`;
-  // Reported back so the mapping can be read off the Brick without looking at the screen.
-  fetch("/app/api/keys", {method: "POST", headers: {"Content-Type": "application/json"},
-                          body: JSON.stringify({kind, key, code})}).catch(() => {});
-}
-
-addEventListener("keydown", e => {
-  seen.add(e.key);
-  drawKeys();
-  record("key", e.key, e.code, true);
-  // In app mode nothing here should reach the browser itself (no going back on Escape).
-  e.preventDefault();
-});
-
-// A button the browser turns into a pointer is a button the app mode has to hand over
-// whole: on a plain page the d-pad drives a cursor, so nothing here ever sees a key.
-addEventListener("mousedown", e => record("click", `button ${e.button} at ${e.clientX},${e.clientY}`, "", true));
-let moves = 0, lastMove = 0;
-addEventListener("mousemove", e => {
-  moves++;
-  const now = Date.now();
-  if (now - lastMove < 400) return;          // a cursor moves constantly; one line a second is enough
-  lastMove = now;
-  record("pointer", `${e.clientX},${e.clientY} (${moves} moves)`, "", true);
-});
-addEventListener("wheel", e => record("wheel", `${e.deltaX},${e.deltaY}`, "", true));
-
-const stateEl = document.getElementById("state"), linkEl = document.getElementById("link");
-const events = new EventSource("/app/api/events");
-events.addEventListener("state", e => {
-  linkEl.textContent = "live"; linkEl.className = "on";
-  stateEl.textContent = JSON.stringify(JSON.parse(e.data), null, 1);
-});
-events.onerror = () => { linkEl.textContent = "stream lost"; linkEl.className = "off"; };
-
-for (const name of ["state", "messages", "language", "cabinet", "tasks", "calendar",
-                    "board", "media", "settings", "mail"]) {
-  const li = document.createElement("li");
-  li.innerHTML = `<a href="/app/api/${name}">/app/api/${name}</a>`;
-  document.getElementById("api").appendChild(li);
-}
-</script>
+<script src="brick.js"></script>
+<script src="screens.js"></script>
+<script>brick.start();</script>
+</html>

@@ -1,0 +1,161 @@
+/* The Muse screen, as a page.
+ *
+ * 1024x768, held at arm's length, driven by a d-pad. So: one column, large type, one thing
+ * focused at a time, and no hover states — there is no pointer in app mode. The paper and
+ * ink are the ones the Brick already set documents in, so a note opened here looks like the
+ * same object it was before.
+ */
+
+:root {
+  --paper:      #faf8f2;
+  --ink:        #26282f;
+  --quiet:      #686c7a;
+  --faint:      #9a9ead;
+  --rule:       #ded9cd;
+  --sunk:       #f1eee5;   /* a panel a shade below the paper */
+  --focus:      #2f3b57;   /* the one thing the d-pad is on */
+  --focus-ink:  #fbfaf6;
+  --accent:     #4a5c84;
+  --warm:       #a4662f;   /* something waiting for the owner */
+  --bad:        #a4433a;
+  --good:       #3f7a52;
+
+  --gap:    20px;
+  --radius: 10px;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+
+html, body {
+  height: 100%;
+  overflow: hidden;              /* the page never scrolls; a screen scrolls inside itself */
+  background: var(--paper);
+  color: var(--ink);
+  font: 21px/1.5 "Source Han Sans SC", "Noto Sans CJK SC", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+body { display: flex; flex-direction: column; }
+
+/* -- the bar across the top ------------------------------------------------ */
+
+#bar {
+  display: flex; align-items: center; gap: 14px;
+  padding: 10px var(--gap);
+  border-bottom: 1px solid var(--rule);
+  font-size: 17px; color: var(--quiet);
+  flex: none;
+}
+#bar .where { color: var(--ink); font-size: 19px; font-weight: 600; }
+#bar .spacer { flex: 1; }
+#bar .chip { padding: 2px 10px; border-radius: 99px; background: var(--sunk); }
+#bar .chip.warm { background: #f6e8d8; color: var(--warm); }
+#bar .chip.bad  { background: #f6dedb; color: var(--bad); }
+#bar .chip.good { background: #e0efe4; color: var(--good); }
+
+/* -- the screen ------------------------------------------------------------ */
+
+#view {
+  flex: 1; min-height: 0;
+  overflow-y: auto;
+  scroll-behavior: smooth;
+  padding: var(--gap);
+}
+#view::-webkit-scrollbar { width: 0; }    /* nothing to drag with a d-pad */
+
+.lead { color: var(--quiet); margin-bottom: 16px; font-size: 19px; }
+.empty { color: var(--faint); padding: 40px 0; text-align: center; font-size: 19px; }
+
+/* -- a list, which is most of what this is --------------------------------- */
+
+.list { display: flex; flex-direction: column; gap: 8px; }
+
+.row {
+  display: flex; align-items: center; gap: 14px;
+  padding: 14px 16px;
+  border-radius: var(--radius);
+  background: var(--sunk);
+  border: 2px solid transparent;
+}
+.row .title { flex: 1; min-width: 0; }
+.row .name { display: block; }
+.row .under { display: block; font-size: 17px; color: var(--quiet); margin-top: 2px;
+              overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* No emoji anywhere: the device's own font has none, and the browser's bundled DejaVu has no
+ * colour ones either, so every one of them would be an empty box. A mark is either a CSS
+ * shape or a character the CJK font certainly has. */
+.row .mark { font-size: 22px; width: 30px; text-align: center; color: var(--accent); flex: none; }
+.row .tint { width: 6px; align-self: stretch; border-radius: 3px; background: var(--accent);
+             flex: none; opacity: .75; }
+.row.on .tint { background: var(--focus-ink); opacity: .9; }
+.row .side { font-size: 17px; color: var(--quiet); white-space: nowrap; }
+.row .badge { background: var(--warm); color: var(--focus-ink); border-radius: 99px;
+              padding: 1px 10px; font-size: 16px; }
+
+/* The d-pad is on this one. Nothing else in the page ever looks like this. */
+.row.on {
+  background: var(--focus); color: var(--focus-ink);
+  border-color: var(--focus);
+}
+.row.on .under, .row.on .side { color: #c3cadb; }
+.row.on .mark { color: var(--focus-ink); }
+
+/* -- messages -------------------------------------------------------------- */
+
+.msg { padding: 12px 16px; border-radius: var(--radius); margin-bottom: 10px; max-width: 86%; }
+.msg .who { font-size: 16px; color: var(--quiet); margin-bottom: 3px; }
+.msg .text { white-space: pre-wrap; word-break: break-word; }
+.msg.them { background: var(--sunk); }
+.msg.me { background: #e7ecf6; margin-left: auto; }
+.msg.on { outline: 3px solid var(--focus); }
+
+/* -- a document, set by the browser itself --------------------------------- */
+
+.doc { max-width: 46em; margin: 0 auto; padding-bottom: 50vh; }
+.doc h1 { font-size: 34px; margin: 26px 0 14px; line-height: 1.25; }
+.doc h2 { font-size: 28px; margin: 24px 0 10px; line-height: 1.3; }
+.doc h3 { font-size: 24px; margin: 20px 0 8px; color: var(--accent); }
+.doc p, .doc li { margin: 0 0 12px; }
+.doc ul, .doc ol { margin: 0 0 12px 1.4em; }
+.doc blockquote { border-left: 4px solid var(--rule); padding-left: 16px; margin: 0 0 14px;
+                  color: var(--quiet); }
+.doc code { background: var(--sunk); padding: 1px 6px; border-radius: 5px; font-size: 0.9em; }
+.doc pre { background: var(--sunk); padding: 14px 16px; border-radius: var(--radius);
+           overflow-x: auto; margin: 0 0 14px; }
+.doc pre code { background: none; padding: 0; }
+.doc table { border-collapse: collapse; margin: 0 0 16px; width: 100%; }
+.doc th, .doc td { border-bottom: 1px solid var(--rule); padding: 7px 12px; text-align: left; }
+.doc th { font-weight: 600; }
+.doc hr { border: none; border-top: 1px solid var(--rule); margin: 22px 0; }
+.doc a { color: var(--accent); }
+.doc img { max-width: 100%; }
+
+/* -- something waiting for an answer (brick.ask) --------------------------- */
+
+#ask {
+  position: fixed; inset: 0; z-index: 10;
+  background: rgba(38, 40, 47, .55);
+  display: flex; align-items: center; justify-content: center;
+  padding: var(--gap);
+}
+#ask[hidden] { display: none; }
+#ask .card {
+  background: var(--paper); border-radius: 16px; padding: 26px 28px;
+  width: min(760px, 100%); max-height: 100%; overflow-y: auto;
+}
+#ask .q { font-size: 25px; margin-bottom: 18px; }
+
+/* -- the hints along the bottom -------------------------------------------- */
+
+#hint {
+  flex: none;
+  display: flex; gap: 22px;
+  padding: 9px var(--gap);
+  border-top: 1px solid var(--rule);
+  font-size: 17px; color: var(--quiet);
+}
+#hint b { color: var(--ink); font-weight: 600; }
+#hint .spacer { flex: 1; }
+
+/* A page that has not answered yet should not flash its empty self. */
+.loading { color: var(--faint); padding: 30px 0; }

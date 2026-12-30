@@ -4195,7 +4195,10 @@ def ui_api(method: str, name: str, body: dict) -> dict:
             words = json.loads((i18n.LANG_DIR / f"{code}.json").read_text(encoding="utf-8"))
         except (OSError, ValueError):
             words = {}                      # the source language has no table, and needs none
-        return {"language": code, "source": i18n.SOURCE, "words": words}
+        # The texts here call the Muse by a stand-in name, as the rest of the Brick's do; the
+        # page puts the owner's own Muse into them the way i18n.named() does.
+        return {"language": code, "source": i18n.SOURCE, "words": words,
+                "muse": i18n.muse_name, "stand_in": i18n.STAND_IN}
 
     if name == "cabinet":
         if get:
@@ -4362,6 +4365,20 @@ def ui_api(method: str, name: str, body: dict) -> dict:
                                "code": code, "at": round(time.time(), 2)})
             del _keys_seen[:-KEYS_KEPT]
         return {"ok": True, "seen": len(_keys_seen)}
+
+    if name == "document":
+        # The words of a document Muse sent (brick.page). Only from where such documents are
+        # kept: a path from the page is not a way to read the rest of the Brick.
+        path = Path(str(body.get("path") or ""))
+        try:
+            path = path.resolve()
+            path.relative_to(PAGES.resolve())
+        except (OSError, ValueError):
+            raise ValueError("path must be a document the Brick is keeping")
+        try:
+            return {"text": path.read_text(encoding="utf-8", errors="replace")[:MAX_PAGE_CHARS]}
+        except OSError:
+            raise LookupError(name)        # it has been rotated away
 
     if name == "mail":
         return {"report": hooks.mail_report(), "tidying": hooks.organizing("mail")}
