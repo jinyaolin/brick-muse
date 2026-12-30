@@ -25,6 +25,8 @@ cp "$HERE/ble_server.py" "$SITE/musegadget/ble_server.py"
 cp "$HERE/office.py" "$HERE/floating_2048.py" "$HERE/viewer.py" "$HERE/doctext.py" "$HERE/i18n.py" "$HERE/brickd.py" "$HERE/brick_cmd.py" "$HERE/muse_service.py" "$HERE/muse_call.py" "$HERE/tv_player.py" "$HERE/tv_resolver.py" "$HERE/guide.md" \
     "$HERE/selftest.py" "$HERE/protected_paths.txt" "$BM/"
 rm -rf "$BM/lang" && mkdir -p "$BM/lang" && cp "$HERE"/lang/*.json "$BM/lang/"
+# The Muse screen as a page, served at /app/ (brickd: UI_DIR)
+rm -rf "$BM/web" && mkdir -p "$BM/web" && cp -R "$HERE"/web/. "$BM/web/"
 rm -rf "$BM/selftests" && mkdir -p "$BM/selftests" && cp "$HERE"/selftests/*.json "$BM/selftests/"
 chmod 755 "$BM/brick_cmd.py"
 # musegadget only loads commands from a root-owned directory nobody else can write.

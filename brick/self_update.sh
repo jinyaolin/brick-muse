@@ -151,7 +151,8 @@ for needed in ("brick.status", "brick.self_update", "brick.self_update_status", 
         bad.append(f"commands.d/{needed}.json is gone: Muse could not check or repair the Brick")
 for needed in ("install.sh", "self_update.sh", "selftest.py", "protected_paths.txt", "guard.sh", "stayon.sh", "tune.sh", "service.sh",
                "boot.sh", "env.sh", "musegadget", "brickd.py", "office.py", "floating_2048.py", "viewer.py", "doctext.py", "i18n.py", "brick_cmd.py", "muse_service.py", "muse_call.py", "tv_player.py", "tv_resolver.py",
-               "ble_server.py", "sitecustomize.py", "guide.md", "SELF_UPDATE.md", "app/launch.sh", "app/config.json"):
+               "ble_server.py", "sitecustomize.py", "guide.md", "SELF_UPDATE.md", "app/launch.sh", "app/config.json",
+               "web/index.html"):
     if not os.path.exists(needed):
         bad.append(f"{needed} is missing")
 if os.path.exists("guide.md"):

@@ -41,6 +41,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -157,6 +158,16 @@ CALL_STATE = Path("/tmp/musegadget/call.json")
 CALL_MAX_S = 600
 BROWSER = Path("/mnt/SDCARD/Apps/WPE/launch.sh")    # the WPE browser, if the owner installed it
 CMD_TO_RUN = Path("/tmp/cmd_to_run.sh")             # how MainUI itself hands the screen to an app
+# The Muse screen as a page, read in the browser: `web/` is served under /app/ and the data it
+# needs under /app/api/. Not /ui/, which already means something here (/ui/run, /ui/close are
+# how the daemon is told to show or hide the screen), and a path must not mean two things.
+UI_DIR = BM / "web"
+UI_TYPES = {".html": "text/html", ".css": "text/css", ".js": "text/javascript",
+            ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png",
+            ".jpg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2",
+            ".ttf": "font/ttf", ".ico": "image/x-icon", ".txt": "text/plain"}
+UI_EVENT_HZ = 4.0                   # how often the event stream looks for a change
+UI_HEARTBEAT_S = 15.0               # a comment line, so a quiet stream is not taken for a dead one
 
 DEFAULT_QUICK_REPLIES = [
     "嗨,Niki",
@@ -4131,6 +4142,208 @@ def input_loop() -> None:
 
 # -- HTTP ---------------------------------------------------------------------
 
+def ui_state() -> dict:
+    """Everything the page redraws itself from, in one small answer: it is asked for
+    several times a second by the event stream, so nothing slow belongs here."""
+    ask = hooks.current_ask()
+    # `call_seconds` counts from `call.started`, which is 0 when no call has been made: it
+    # only means anything while one is running. Asking for it anyway would put the wall
+    # clock in here, and the stream below would then see a change every tick, forever.
+    calling = hooks.call_state()
+    return {"battery": hooks.battery(),
+            "unread": hooks.unread(),
+            "paired": hooks.paired(),
+            "link": hooks.link_summary(),
+            "call": {"state": calling,
+                     "seconds": round(hooks.call_seconds(), 1) if calling != "idle" else 0.0},
+            "busy": hooks.busy_text(),
+            "progress": hooks.progress_text(),
+            "listening": hooks.listening_for(),
+            "organizing": hooks.organizing(),
+            # the waiting question carries a threading.Event, which is not for the page
+            "ask": {"question": ask["question"], "options": list(ask["options"])} if ask else None,
+            "jukebox": hooks.jukebox_state(),
+            "music": hooks.music_state(),
+            "tv": {"loading": hooks.tv_loading(), "background": hooks.tv_background()},
+            "workers": hooks.workers()}
+
+
+def ui_api(method: str, name: str, body: dict) -> dict:
+    """The data behind the page (/app/api/…). GET reads, POST acts.
+
+    This is the same ground the office covers through `hooks`, offered over HTTP so the
+    screen can be a page in the browser instead of Pillow on /dev/fb0. Nothing here
+    draws anything: the page does its own drawing. The hooks that exist only for the
+    old room (`desks`, `helpers`, `open_output`, `game_*`) are deliberately absent.
+    """
+    get = method == "GET"
+    name = name.strip("/")
+
+    if name == "state":
+        return ui_state()
+    if name == "messages":
+        limit = max(1, min(int(body.get("limit") or 50), MAX_MESSAGES))
+        return {"messages": inbox.messages[-limit:], "unread": inbox.unread}
+    if name == "language":
+        # The page says the same things in the same words as the rest of the Brick, so it
+        # is given i18n's own table rather than a second set of translations to keep.
+        code = str(body.get("code") or settings.language)
+        try:
+            words = json.loads((i18n.LANG_DIR / f"{code}.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            words = {}                      # the source language has no table, and needs none
+        return {"language": code, "source": i18n.SOURCE, "words": words}
+
+    if name == "cabinet":
+        if get:
+            return {"items": hooks.cabinet_items(), "synced": hooks.cabinet_synced()}
+        if body.get("action") == "sync":
+            hooks.cabinet_sync()
+            return {"ok": True}
+        if body.get("action") == "text":    # a .md note's whole text, already on the Brick
+            item = body.get("item")
+            if not isinstance(item, dict):
+                raise ValueError("item is required: the cabinet entry, with its key and group")
+            return {"text": hooks.cabinet_text(item)}
+        raise ValueError("action must be sync or text")
+
+    if name == "tasks":
+        if get:
+            return {"tasks": hooks.documents()}
+        action, doc_id = str(body.get("action") or ""), body.get("id")
+        if action == "file":
+            ids = body.get("ids")
+            if not isinstance(ids, list):
+                raise ValueError("ids must be a list of task ids")
+            hooks.file_documents(ids)
+            return {"ok": True}
+        if doc_id is None:
+            raise ValueError("id is required")
+        if action == "run":
+            hooks.run_document(doc_id)
+        elif action == "redo":
+            hooks.redo_document(doc_id)
+        elif action == "delete":
+            hooks.delete_document(doc_id)
+        else:
+            raise ValueError("action must be run, redo, delete or file")
+        return {"ok": True}
+
+    if name in ("calendar", "board"):
+        items = hooks.calendar_events if name == "calendar" else hooks.board_items
+        synced = hooks.calendar_synced if name == "calendar" else hooks.board_synced
+        sync = hooks.calendar_sync if name == "calendar" else hooks.board_sync
+        if get:
+            return {"items": items(), "synced": synced()}
+        if body.get("action") != "sync":
+            raise ValueError("action must be sync")
+        sync()
+        return {"ok": True}
+
+    if name == "media":
+        if get:
+            tv_query, tv_found = hooks.tv_results()
+            music_query, music_found, music_queue = hooks.music_songs()
+            return {"tv": {"query": tv_query, "results": tv_found, "history": hooks.tv_history(),
+                           "loading": hooks.tv_loading(), "background": hooks.tv_background()},
+                    "jukebox": {"channels": hooks.jukebox_channels(), **hooks.jukebox_state()},
+                    "music": {"query": music_query, "results": music_found,
+                              "queue": music_queue, **hooks.music_state()}}
+        action = str(body.get("action") or "")
+        if action == "tv_play":
+            video = body.get("video")
+            if not isinstance(video, dict):
+                raise ValueError("video is required")
+            hooks.tv_play(video, float(body.get("start") or 0.0))
+        elif action == "tv_search":
+            hooks.arm_tv_search()
+        elif action == "jukebox_play":
+            channel = body.get("channel")
+            if not isinstance(channel, dict):
+                raise ValueError("channel is required")
+            hooks.jukebox_play(channel)
+        elif action == "jukebox_stop":
+            hooks.jukebox_stop()
+        elif action == "volume":
+            return {"volume": hooks.jukebox_volume(int(body.get("volume", 0)))}
+        elif action == "music_play":
+            hooks.music_play(int(body.get("index") or 0), body.get("songs"))
+        elif action == "music_pause":
+            hooks.music_pause()
+        elif action == "music_step":
+            hooks.music_step(int(body.get("by") or 1))
+        else:
+            raise ValueError("action must be one of tv_play, tv_search, jukebox_play, "
+                             "jukebox_stop, volume, music_play, music_pause, music_step")
+        return {"ok": True}
+
+    if name == "say":
+        if get:
+            raise LookupError(name)
+        action = str(body.get("action") or "")
+        if action == "ask":                 # a question for Muse, answered on the screen
+            prompt = str(body.get("prompt") or "").strip()
+            if not prompt:
+                raise ValueError("prompt is required")
+            hooks.ask_muse(prompt, str(body.get("label") or "")[:60])
+        elif action == "quick":             # a small errand, answered in seconds
+            prompt = str(body.get("prompt") or "").strip()
+            if not prompt:
+                raise ValueError("prompt is required")
+            hooks.quick_muse(prompt, str(body.get("label") or "")[:60])
+        elif action == "answer":            # the waiting brick.ask
+            hooks.answer_ask(body.get("index"))
+        elif action == "listen":
+            hooks.listen_now(str(body.get("purpose") or "task"), body.get("target"))
+        elif action == "dictate":
+            hooks.arm_dictation()
+        elif action == "organize":
+            hooks.organize()
+        elif action == "tidy_mail":
+            hooks.tidy_mail()
+        else:
+            raise ValueError("action must be one of ask, quick, answer, listen, dictate, "
+                             "organize, tidy_mail")
+        return {"ok": True}
+
+    if name == "settings":
+        if get:
+            return {**hooks.settings(), "pairing": hooks.pairing_view(), "paired": hooks.paired()}
+        action = str(body.get("action") or "")
+        if action == "language":
+            code = str(body.get("code") or "")
+            if code not in LANGUAGES:
+                raise ValueError(f"code must be one of {', '.join(LANGUAGES)}")
+            hooks.set_language(code)
+        elif action == "autostart":
+            hooks.set_autostart(body.get("on") is True)
+        elif action == "pair":
+            hooks.pairing_start()
+        elif action == "pair_cancel":
+            hooks.pairing_cancel()
+        elif action == "unpair":
+            hooks.unpair()
+        elif action == "link_check":
+            hooks.link_check()
+        else:
+            raise ValueError("action must be one of language, autostart, pair, pair_cancel, "
+                             "unpair, link_check")
+        return {"ok": True}
+
+    if name == "browse":                    # leaves the page: the browser is already here
+        if get:
+            raise LookupError(name)
+        url = str(body.get("url") or "").strip()
+        if not url:
+            raise ValueError("url is required")
+        return {"ok": hooks.browse(url)}
+
+    if name == "mail":
+        return {"report": hooks.mail_report(), "tidying": hooks.organizing("mail")}
+
+    raise LookupError(name)
+
+
 def handle(method: str, path: str, body: dict) -> dict:
     if (method, path) == ("GET", "/status"):
         temp = _read("/sys/class/thermal/thermal_zone0/temp", "0")
@@ -4147,6 +4360,8 @@ def handle(method: str, path: str, body: dict) -> dict:
         return {"documents": [{**{k: d.get(k) for k in ("id", "title", "category", "body", "status", "result",
                                                         "outputs", "folder")}, "filed": bool(d.get("filed"))}
                               for d in documents.list()]}
+    if path.startswith("/app/api/"):        # the page's own data: GET reads, POST acts
+        return ui_api(method, path[len("/app/api/"):], body)
     if method != "POST":
         raise LookupError(path)
     if path == "/show":
@@ -4273,13 +4488,79 @@ def handle(method: str, path: str, body: dict) -> dict:
 
 
 class Handler(BaseHTTPRequestHandler):
+    def _ui_file(self, rel: str) -> None:
+        """One file of the page itself. Only what really lives under web/, and only the
+        kinds of file a page is made of: this listens on 127.0.0.1, but a path is still
+        not a way to read the rest of the Brick."""
+        try:
+            root = UI_DIR.resolve()
+            target = (root / (rel or "index.html")).resolve()
+            target.relative_to(root)                    # no climbing out with ..
+            if target.is_dir():
+                target = target / "index.html"
+            kind = UI_TYPES.get(target.suffix.lower())
+            data = target.read_bytes() if kind else None
+        except (OSError, ValueError):
+            data = kind = None
+        if data is None:
+            self.send_error(404, "no such file")
+            return
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", f"{kind}; charset=utf-8" if kind.startswith("text/")
+                             or kind.endswith(("javascript", "json", "svg+xml")) else kind)
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "no-store")   # the page is edited and reloaded
+            self.end_headers()
+            self.wfile.write(data)
+        except OSError:
+            pass
+
+    def _ui_events(self) -> None:
+        """The page's event stream. Rather than have every producer learn to publish, this
+        watches `ui_state()` and sends it whenever it differs — the same trick the office
+        uses to decide it must redraw, and it costs one thread for the one page."""
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            last, beat = None, 0.0
+            while True:
+                data = json.dumps(ui_state(), ensure_ascii=False)
+                now = time.time()
+                if data != last:
+                    self.wfile.write(f"event: state\ndata: {data}\n\n".encode("utf-8"))
+                    self.wfile.flush()
+                    last, beat = data, now
+                elif now - beat >= UI_HEARTBEAT_S:
+                    self.wfile.write(b": still here\n\n")   # so a quiet stream is not taken for a dead one
+                    self.wfile.flush()
+                    beat = now
+                time.sleep(1.0 / UI_EVENT_HZ)
+        except OSError:                     # the page went away
+            pass
+        except Exception as err:
+            log("event stream failed:", repr(err))
+
     def _serve(self) -> None:
+        path, _, query = self.path.partition("?")
+        if path == "/app" or path.startswith("/app/"):
+            rest = path[len("/app"):].lstrip("/")
+            if rest == "api/events" and self.command == "GET":
+                self._ui_events()
+                return
+            if not rest.startswith("api/"):
+                self._ui_file(rest)
+                return
         try:
             length = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(length) or b"{}") if length else {}
             if not isinstance(body, dict):
                 raise ValueError("the body must be a JSON object")
-            status, result = 200, handle(self.command, self.path.split("?")[0], body)
+            if query:       # a GET asks with its query string, a POST with its body
+                body = {**{k: v[-1] for k, v in urllib.parse.parse_qs(query).items()}, **body}
+            status, result = 200, handle(self.command, path, body)
         except LookupError:
             status, result = 404, {"error": "no such endpoint"}
         except (ValueError, TypeError) as err:
