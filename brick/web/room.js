@@ -55,7 +55,7 @@ function office() {
         `<div class="say"><p class="line" id="line"></p>` +
         `<p class="keys">${brick.esc(T("方向鍵 移動"))} · <b>A</b> ${brick.esc(T("互動"))} · ` +
         `<b>X</b> ${brick.esc(T("按住說話"))} · ` +
-        `<b>SELECT</b> ${brick.esc(T("訊息"))} · <b>START</b> ${brick.esc(T("選單"))}</p></div>`;
+        `<b>B</b> ${brick.esc(T("知道了"))} · <b>SELECT</b> ${brick.esc(T("訊息"))} · <b>START</b> ${brick.esc(T("選單"))}</p></div>`;
       this.box = null;
       setLine(near);            /* back from a menu: the prompt goes up again at once */
       const canvas = document.getElementById("room");
@@ -72,22 +72,24 @@ function office() {
         const found = nearest(niki, plan);
         if (found !== near) {
           near = found;
-          said = "";                      /* walking away ends what she was saying */
+          sayNothing();                   /* walking away ends what she was saying */
           setLine(near);
         }
         draw(paint, plan, niki, near);
-        if (voice) setLine(near);         /* the seconds climb while she listens */
+        /* The seconds climb while she listens, and a notice has to stop being shown. */
+        if (voice || said) setLine(near);
         raf = requestAnimationFrame(frame);
       };
       raf = requestAnimationFrame(frame);
 
       this.leave = () => { cancelAnimationFrame(raf); stop && stop(); brick.onLine(null); };
-      stop = brick.onState(() => setLine(near));
+      stop = brick.onState(now => { heardFromMuse(now.message); setLine(near); });
+      heardFromMuse(brick.state().message);      /* what is already there is not news */
       /* Anything the rest of the page would have flashed along the bottom is said here
        * instead: this is where NIKI speaks. */
-      brick.onLine(text => {
+      brick.onLine((text, keep) => {
         if (!document.getElementById("line")) return false;
-        said = text;
+        say(text, keep);
         setLine(near);
         return true;
       });
@@ -108,7 +110,9 @@ function office() {
       if (TALK_KEYS[name]) { held = null; startTalk("", null, name); return true; }
       if (name === "select") { brick.go(screens.messages()); return true; }
       if (name === "start") { brick.go(screens.index()); return true; }
-      if (name === "b") return true;      /* the room is the bottom of the stack */
+      /* The room is the bottom of the stack, so B has nowhere to go back to: it puts
+       * away what she is saying, which is how you are done reading it. */
+      if (name === "b") { if (said) { sayNothing(); setLine(near); } return true; }
       return false;
     },
 
@@ -155,14 +159,14 @@ function startTalk(purpose, target, push) {
   const mine = {started: Date.now(), push: push || null, at: performance.now(),
                 purpose: purpose || ""};
   voice = mine;
-  said = "";
+  sayNothing();
   setLine();
   /* A tap can end this before brickd has even answered, so the ending waits on the start:
    * a cancel that overtook its own listen would leave the microphone open. */
   mine.ready = brick.post("say", {action: "listen", purpose: purpose || "", target})
     .then(got => { if (voice === mine) mine.started = (got.started || 0) * 1000 || mine.started; },
           () => {
-            if (voice === mine) { voice = null; said = T("麥克風打不開。"); setLine(); }
+            if (voice === mine) { voice = null; say(T("麥克風打不開。")); setLine(); }
             throw new Error("no microphone");
           });
   mine.ready.catch(() => {});                 /* its failure is handled above */
@@ -178,7 +182,7 @@ async function endTalk(send) {
     return;                                   /* it never started: the line already says so */
   }
   await brick.post("say", {action: send ? "send" : "cancel"}).catch(() => {});
-  said = send ? T("送出了。") : "";
+  say(send ? T("送出了。") : "");
   setLine();
 }
 
@@ -187,13 +191,30 @@ function clock(ms) {
   return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
 }
 
-/* One writer for the dialogue box, so nothing wipes anything else. The microphone comes
- * first, then what NIKI has just said while she stands still, then what is within reach,
- * and failing that whatever she is busy with. */
-let said = "";
+/* -- the dialogue box ------------------------------------------------------ */
+/* One writer, so nothing wipes anything else. The microphone comes first, then what NIKI
+ * is saying, then what is within reach, and failing that whatever she is busy with.
+ *
+ * Two kinds of thing get said. A notice is a word about what just happened ("sent") and
+ * goes away by itself. A message from NIKI is hers, and stays until it has been read --
+ * which is the point of her saying it here rather than only in the messages. */
+
+const NOTICE_S = 3;
+
+let said = "";              /* what she is saying */
+let saidUntil = 0;          /* when a notice gives up the box; 0 for a message, which waits */
+
+function say(text, keep) {
+  said = text || "";
+  saidUntil = said && !keep ? Date.now() + NOTICE_S * 1000 : 0;
+}
+
+function sayNothing() { said = ""; saidUntil = 0; }
+
 function setLine(near) {
   const line = document.getElementById("line");
   if (!line) return;
+  if (said && saidUntil && Date.now() > saidUntil) sayNothing();
   if (voice) {
     const asked = LISTEN_LINES[voice.purpose];
     line.textContent = (asked ? T(asked) : T("聆聽中… 放開 {0} 送出", (voice.push || "X").toUpperCase()))
@@ -202,6 +223,17 @@ function setLine(near) {
   }
   line.textContent = said || (near ? T("{0}:按 A", T(near.name))
                                    : (brick.state().busy ? T(brick.state().busy) : ""));
+}
+
+/* What NIKI has just said, from the stream. Her words are kept; the owner's own are not
+ * worth reading back, and neither is a message that was already there when the room opened. */
+let heard = 0;
+function heardFromMuse(message) {
+  if (!message || !message.time || message.time <= heard) return;
+  const first = !heard;
+  heard = message.time;
+  if (first || message.role === "owner" || message.role === "me" || !message.text) return;
+  say(message.text, true);
 }
 
 /* She walks while the button is down and stops when it comes up, so the release above is
@@ -331,6 +363,22 @@ const ACTIONS = {
   /* Dictated, the way the office takes a new errand: the menu closes and she listens. */
   new_task: async () => { await brick.back(); startTalk("task"); },
   progress: () => brick.state().progress || T("現在沒有在跑的工作。"),
+
+  /* The jukebox, the songs and the TV. What is chosen by speaking is dictated here too. */
+  jukebox: () => brick.go(media.jukebox()),
+  jukebox_volume: () => brick.go(media.volume()),
+  jukebox_stop: async () => {
+    await brick.post("media", {action: "jukebox_stop"});
+    return T("好,停了。");
+  },
+  jukebox_now: () => {
+    const on = brick.state().jukebox || {};
+    return on.playing ? [on.title, on.now].filter(Boolean).join(" — ") : T("現在沒有在播。");
+  },
+  music: async () => { await brick.back(); startTalk("music"); },
+  tv_search: async () => { await brick.back(); startTalk("tv"); },
+  tv_results: () => brick.go(media.results()),
+  tv_history: () => brick.go(media.history()),
   mail_tidy: async () => {
     await brick.post("say", {action: "tidy_mail"});
     return T("好,我去整理。");
@@ -353,7 +401,7 @@ async function chooseMenu(station, item) {
  * walks somewhere else. */
 async function sayInRoom(text) {
   await brick.back();
-  brick.flash(text);
+  brick.flash(text, true);          /* an answer that was asked for waits to be read */
 }
 
 return {office, openStation};

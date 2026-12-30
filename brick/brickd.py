@@ -1028,11 +1028,15 @@ class TV:
             return found.group(1)
         return text if re.fullmatch(r"[\w-]{11}", text) else None
 
-    def play(self, video: dict, start: float = 0.0) -> None:
+    def play(self, video: dict, start: float = 0.0, background: bool = False) -> None:
         """Fetch the video's streams and hand the screen to the player. Blocks until
         it has started or failed. A video already on keeps playing until the new
         one's streams are in hand, then the same player switches over: the screen
-        never goes back to the office in between."""
+        never goes back to the office in between.
+
+        `background` starts it with the picture already off, so mpv never takes the
+        screen at all. That is what the page in the browser asks for: the browser is
+        holding the display, and two things cannot have it at once."""
         if not os.path.isdir(self.MPV_LIBS):
             raise RuntimeError("the TV needs the WiliWili app on the SD card (it plays with its mpv library)")
         if self.active:
@@ -1044,6 +1048,8 @@ class TV:
             formats = [{"height": info.get("height")}]
             job = {"video": info["video"], "audio": info["audio"], "headers": info["headers"],
                    "start": start, "volume": self.volume}
+            if background:
+                job["vid"] = "no"           # mpv opens no window: sound only, from the first frame
             title = drawable(str(info.get("title") or video.get("title") or video["id"])[:90])
             if self.active and not video.get("title"):
                 self.send("text 即將播放:" + title[:24])
@@ -1060,9 +1066,11 @@ class TV:
                     try:
                         process.stdin.write("load " + json.dumps(job) + "\n")
                         process.stdin.flush()
-                        if self.background:             # a new video is worth looking at
-                            self.background = False
-                            process.stdin.write("video on\n")
+                        # A new video is worth looking at -- unless whoever asked cannot be
+                        # shown one, in which case the picture stays off.
+                        if self.background != background:
+                            self.background = background
+                            process.stdin.write("video off\n" if background else "video on\n")
                             process.stdin.flush()
                         self._remember(self.now)
                         self.now = fresh
@@ -1077,6 +1085,7 @@ class TV:
                 process.stdin.flush()
                 self.now = fresh
                 self.process = process
+                self.background = background
             log(f"TV: playing {video['id']} at {formats[0].get('height')}p from {start:.0f}s")
             threading.Thread(target=self._follow, args=(process,), daemon=True).start()
         except Exception as err:
@@ -2840,10 +2849,10 @@ class Hooks:
     def tv_history(self) -> list:
         return list(tv.history)
 
-    def tv_play(self, video: dict, start: float = 0.0) -> None:
+    def tv_play(self, video: dict, start: float = 0.0, background: bool = False) -> None:
         def run() -> None:
             try:
-                tv.play(video, start)
+                tv.play(video, start, background)
             except Exception as err:
                 screen.office.say("系統", f"電視播不出來:{str(err)[:120]}")
         threading.Thread(target=run, daemon=True).start()
@@ -4218,6 +4227,16 @@ VOICE_PURPOSES = ("tv", "mail", "find", "rework", "add", "redo", "music", "calen
 page_voice = PageVoice()
 
 
+def last_message() -> dict | None:
+    """The newest message, cut to what a dialogue box can hold. The page uses it to have
+    NIKI say what has just come in where she stands, rather than only in the messages."""
+    if not inbox.messages:
+        return None
+    newest = inbox.messages[-1]
+    return {"role": newest.get("role", ""), "title": newest.get("title", ""),
+            "time": newest.get("time", 0), "text": (newest.get("text") or "")[:600]}
+
+
 def ui_state() -> dict:
     """Everything the page redraws itself from, in one small answer: it is asked for
     several times a second by the event stream, so nothing slow belongs here."""
@@ -4236,6 +4255,9 @@ def ui_state() -> dict:
             "progress": hooks.progress_text(),
             "listening": hooks.listening_for(),
             "voice": page_voice.state(),
+            # The newest message, so the room can have NIKI say it where she stands. It
+            # only changes when one arrives, so the stream stays quiet in between.
+            "message": last_message(),
             "organizing": hooks.organizing(),
             # the waiting question carries a threading.Event, which is not for the page
             "ask": {"question": ask["question"], "options": list(ask["options"])} if ask else None,
@@ -4391,7 +4413,8 @@ def ui_api(method: str, name: str, body: dict) -> dict:
             video = body.get("video")
             if not isinstance(video, dict):
                 raise ValueError("video is required")
-            hooks.tv_play(video, float(body.get("start") or 0.0))
+            # The page asks for sound only: the browser is holding the display.
+            hooks.tv_play(video, float(body.get("start") or 0.0), bool(body.get("background")))
         elif action == "tv_search":
             hooks.arm_tv_search()
         elif action == "jukebox_play":

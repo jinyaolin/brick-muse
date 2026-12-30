@@ -469,5 +469,16 @@
  "送出": "Send",
  "送出了。": "Sent.",
  "按住說話": "Hold to speak",
- "聆聽中… 放開 {0} 送出": "Listening… let {0} go to send"
+ "聆聽中… 放開 {0} 送出": "Listening… let {0} go to send",
+ "上一首 / 下一首": "Previous / next",
+ "只有聲音:畫面在瀏覽器手上。": "Sound only: the browser has the screen.",
+ "好,停了。": "All right, stopped.",
+ "已暫停": "Paused",
+ "播放": "Play",
+ "播放中": "Playing",
+ "現在沒有在播。": "Nothing is playing.",
+ "看到 {0}": "Reached {0}",
+ "調整": "Turn",
+ "還沒有點過歌。到點唱機跟 NIKI 說想聽什麼。": "No songs yet. Tell NIKI at the jukebox what you would like to hear.",
+ "知道了": "Got it"
 }

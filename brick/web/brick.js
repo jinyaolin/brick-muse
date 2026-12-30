@@ -289,8 +289,10 @@ let liner = null;
 function onLine(fn) { liner = fn; }
 
 let flashOut = 0;
-function flash(text) {
-  if (liner && liner(text)) return;
+/* `keep` marks an answer the owner asked to hear, which should wait to be read; without
+   it this is a notice about what just happened, and it goes away by itself. */
+function flash(text, keep) {
+  if (liner && liner(text, keep)) return;
   let node = document.getElementById("flash");
   if (!node) {
     node = Object.assign(document.createElement("div"), {id: "flash"});
@@ -299,7 +301,7 @@ function flash(text) {
   node.textContent = text;
   node.classList.add("on");
   clearTimeout(flashOut);
-  flashOut = setTimeout(() => node.classList.remove("on"), 2400);
+  flashOut = setTimeout(() => node.classList.remove("on"), keep ? 8000 : 2400);
 }
 
 function when(seconds) {

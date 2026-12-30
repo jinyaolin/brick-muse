@@ -116,6 +116,9 @@ def main() -> int:
     headers = job.get("headers") or {}
     options = {
         "vo": job.get("vo") or "sdl", "ao": job.get("ao") or "sdl", "force-window": "no",
+        # "no": sound only, and no window is ever opened -- for when something else has
+        # the screen. "video on" later brings the picture back.
+        "vid": job.get("vid") or "1",
         "ytdl": "no", "hwdec": "no", "fullscreen": "yes", "keepaspect": "yes",
         "input-default-bindings": "no", "input-vo-keyboard": "no", "osc": "no",
         # Keep what was fetched, so a short jump either way needs no new connection.
