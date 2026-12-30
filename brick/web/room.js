@@ -90,23 +90,28 @@ function office() {
     },
 
     key(name) {
-      const DIR = {up: "up", down: "down", left: "left", right: "right"};
-      if (DIR[name]) { held = name; holdFor(name, () => { if (held === name) held = null; }); return true; }
+      if (DIRS[name]) { held = name; holdFor(name, () => { if (held === name) held = null; }); return true; }
       if (name === "a") { if (near) openStation(near); return true; }
       if (name === "select") { brick.go(screens.messages()); return true; }
       if (name === "start") { brick.go(screens.index()); return true; }
       if (name === "b") return true;      /* the room is the bottom of the stack */
       return false;
     },
+
+    keyUp(name) { if (held === name) held = null; },
   };
 }
 
-/* A key arrives as one press, not as "held": the browser repeats it while the button is
- * down, so a step lasts a moment and is renewed by each repeat. */
+const DIRS = {up: 1, down: 1, left: 1, right: 1};
+
+/* She walks while the button is down and stops when it comes up, so the release above is
+ * what ends a step. This is only the safety net for a release that never arrives (a button
+ * let go while another screen was in front, say): the browser repeats a held key, so each
+ * repeat renews the window and holding stays holding. */
 const holding = new Map();
 function holdFor(name, release) {
   clearTimeout(holding.get(name));
-  holding.set(name, setTimeout(release, 160));
+  holding.set(name, setTimeout(release, 900));
 }
 
 function walk(dt, held, niki, solid, plan) {

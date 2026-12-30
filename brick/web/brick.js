@@ -244,6 +244,16 @@ addEventListener("keydown", e => {
   key(name).catch(err => console.error(err));
 });
 
+/* A screen that cares how long a button is held (the room, walking) reads the release.
+ * The browser's app mode sends a real press and a real release for the d-pad, so holding
+ * is holding -- nothing here has to wait for the key to start repeating. */
+addEventListener("keyup", e => {
+  const name = KEYS[e.key];
+  if (!name) return;
+  e.preventDefault();
+  if (current && current.keyUp) current.keyUp(name);
+});
+
 /* -- small helpers screens use --------------------------------------------- */
 
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c =>
