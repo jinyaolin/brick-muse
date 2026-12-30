@@ -1946,7 +1946,11 @@ def keep_page(text: str, title: str) -> str:
         except OSError:
             pass
     page = PAGES / f"{int(time.time() * 1000)}.md"
-    page.write_text((f"# {title}\n\n" if title else "") + text, encoding="utf-8")
+    # The title heads the document, but only when the words do not already open with one:
+    # Muse usually sends a report that begins with its own "# ...", and two titles in a row
+    # read like a mistake.
+    head = f"# {title}\n\n" if title and not text.lstrip().startswith("#") else ""
+    page.write_text(head + text, encoding="utf-8")
     return str(page)
 
 
