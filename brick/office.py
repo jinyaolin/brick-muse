@@ -1226,9 +1226,11 @@ class Office:
             else:
                 self.say("檔案", f"【{item['title']}】\n{item['summary'] or '這份筆記還是空的。'}")
             return
-        # "See it here" now asks Muse only for the words, which the Brick sets itself, so
-        # the old "have Niki show the whole of it" was the same button twice over.
-        actions = [("在 Brick 上看", "view"), ("看摘要", "summary")]
+        # The real file, read on the Brick itself. Asking Muse to send its words took a
+        # whole round trip of hers while the owner waited; the browser opens the thing
+        # as it actually is, and the Brick is free in the meantime.
+        actions = [("用瀏覽器開", "browser")] if item.get("url") else []
+        actions.append(("看摘要", "summary"))
         actions.append(("用手機開(QR 碼)", "open") if item.get("url") else ("要在哪裡開?", "where"))
         actions.append(("返回", "back"))
 
@@ -1236,10 +1238,8 @@ class Office:
             action = actions[index][1] if index is not None else "back"
             if action == "summary":
                 self.say("檔案", f"【{item['title']}】\n{item['summary'] or '這份檔案還沒有摘要。'}")
-            elif action == "view":
-                self.hooks.view_here(f"檔案櫃裡 key 是「{item['key']}」、標題是「{item['title']}」的檔案",
-                                     T("在 Brick 上看「{0}」").format(item["title"]))
-                self.say("Niki", T("好,我排好版就顯示在這裡。").strip())
+            elif action == "browser":
+                self._browse(item["url"])
             elif action == "open":
                 self.hooks.open_output({"title": item["title"], "url": item["url"]})
             elif action == "where":
@@ -1321,10 +1321,20 @@ class Office:
 
         self.open_menu("成果", [f"{kinds.get(o.get('kind'), '成果')}:{o['title']}" for o in outputs] + ["返回"], chosen)
 
+    def _browse(self, url: str) -> None:
+        """Hand the screen to the browser. It takes the whole display — this screen
+        cannot hold a window of it — so the Muse screen closes and comes back when
+        the browser is quit."""
+        if not self.hooks.browse(url):
+            self.say("系統", "這台機器上還沒裝瀏覽器。")       # say() puts it in the owner's language
+
     def _open_output(self, output: dict, back) -> None:
         """One thing Niki made: read it here, or take it to the phone."""
         picture = str(output.get("path") or "").lower().endswith((".png", ".jpg", ".jpeg", ".gif", ".webp"))
-        actions = ([("在這裡打開", "open")] if picture else [("在 Brick 上看", "view")])
+        where = output.get("url") or (f"file://{output['path']}" if output.get("path") else "")
+        actions = [("在這裡打開", "open")] if picture else []
+        if where and not picture:
+            actions.append(("用瀏覽器開", "browser"))
         if output.get("url"):
             actions.append(("用手機開(QR 碼)", "open"))
         actions.append(("返回", "back"))
@@ -1333,11 +1343,8 @@ class Office:
             action = actions[index][1] if index is not None else "back"
             if action == "open":
                 self.hooks.open_output(output)
-            elif action == "view":
-                where = output.get("url") or output.get("path") or ""
-                self.hooks.view_here(f"「{output['title']}」" + (f"({where})" if where else ""),
-                                     T("在 Brick 上看「{0}」").format(output["title"]))
-                self.say("Niki", T("好,我排好版就顯示在這裡。").strip())
+            elif action == "browser":
+                self._browse(where)
             else:
                 back()
 

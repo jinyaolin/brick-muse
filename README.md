@@ -167,8 +167,8 @@ approval raises its hand (approvals themselves are given in the Muse app).
 **Filing cabinet — your projects.** Every task is a project folder, the same
 one you see in the Muse app: `quest.md` (the task), `research.md`, `log.md`,
 `summary.md`, and finished files in `Result/`. A note is typeset and read full
-screen on the Brick the moment you pick it; a document, sheet or slide can be
-asked for with *See it here*, or opened on your phone with a QR code.
+screen on the Brick the moment you pick it; a document, sheet or slide opens in
+the browser with *Open in the browser*, or on your phone with a QR code.
 A project can be sent back to a desk for more work (*Ask … to revise again*);
 while it is out on a desk it is marked as being worked on and cannot go to a
 second desk.
@@ -227,10 +227,13 @@ on and turns the sheet at the foot of one, **↑** off the top goes back, **X**
 cycles whole page / full width / closer, **B** closes.
 
 A `.md` note in the cabinet is already stored on the Brick, so it opens the
-moment you press the button, with nothing asked of your Muse at all. For
-anything else, pick it and choose **See it here**: your Muse sends the text and
-the Brick sets it. **Open on phone (QR code)** is still there for anything you
-would rather read in a real browser.
+moment you press the button, with nothing asked of your Muse at all. Anything
+else — a document, sheet or slide — is not on the Brick, so **Open in the
+browser** opens the real file in [WPE Browser](https://github.com/matweew/wpe-tsp)
+if you have installed it under `Apps/`. Only one thing owns this display at a
+time, so the Muse screen hands it over the way the launcher itself does and
+comes back when you quit the browser. **Open on phone (QR code)** is still
+there, and is the simpler route for anything behind a sign-in.
 
 **Pictures.** When your Muse sends a picture (`brick.image`) a small preview
 sits over the room; press **A** and it fills the screen, with the same keys. Ask

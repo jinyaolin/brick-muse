@@ -33,6 +33,7 @@ import fcntl
 import json
 import os
 import re
+import shlex
 import signal
 import socket
 import struct
@@ -154,6 +155,8 @@ MAX_MESSAGES = 100
 REPLY_WAIT_S = 180
 CALL_STATE = Path("/tmp/musegadget/call.json")
 CALL_MAX_S = 600
+BROWSER = Path("/mnt/SDCARD/Apps/WPE/launch.sh")    # the WPE browser, if the owner installed it
+CMD_TO_RUN = Path("/tmp/cmd_to_run.sh")             # how MainUI itself hands the screen to an app
 
 DEFAULT_QUICK_REPLIES = [
     "嗨,Niki",
@@ -1925,16 +1928,6 @@ FIND_PROMPT = (
     "把它們列在我的 Brick 上讓我選;key 要用檔案櫃目錄裡的那一個,目錄裡沒有就先用 action sync 更新目錄。"
     "完全找不到就直接回覆一句話告訴我。回覆只要一句話。")
 
-# The owner picked "see it here": Muse sends the words and the Brick sets them. She
-# used to draw a PNG, which cost her a whole round trip of writing and running code
-# while the owner waited; the Brick has Pillow and the screen's font, so text sent
-# plainly is on the screen in milliseconds (doctext).
-VIEW_PROMPT = (
-    "請把這份東西顯示在我的 Brick 螢幕上:{what}。"
-    "用 brick.page 指令:text 填它的完整內容(Markdown:標題用 #、清單用 -、表格用 |),title 填標題。"
-    "Brick 會自己排版,所以不要畫圖、不要寫程式產生 PNG,直接把文字送過來就好,這樣最快。"
-    "內容超過 6 萬字就挑最重要的部分送。顯示之後只回覆一句「顯示好了」。")
-
 def keep_page(text: str, title: str) -> str:
     """A document Muse sent, kept on the Brick so it survives a closed screen and can
     be opened again from the message history. Only the last few are kept: they are
@@ -2700,9 +2693,33 @@ class Hooks:
     def redo_document(self, doc_id) -> None:
         self.listen_now("redo", doc_id)
 
-    def view_here(self, what: str, label: str) -> None:
-        """Ask Muse for the words of `what`; the Brick sets them itself (doctext)."""
-        threading.Thread(target=say, args=(VIEW_PROMPT.format(what=what), label), daemon=True).start()
+    def browse(self, url: str) -> bool:
+        """Read a page in the WPE browser, full screen. False if it is not installed.
+
+        Only one thing owns this display at a time, and MainUI is the one that hands it
+        over: to run an app it leaves /tmp/cmd_to_run.sh behind and exits, and the loop in
+        runtrimui.sh runs that script and then starts MainUI again. So we do exactly what
+        MainUI does — close the Muse screen, leave the script, let MainUI go — and
+        quitting the browser lands back on MainUI with nothing here disturbed. (The
+        browser draws through DRM/KMS on the GPU, which this screen cannot share: see
+        docs. Hence a hand-over rather than a window.)
+        """
+        if not BROWSER.exists():
+            return False
+        try:
+            CMD_TO_RUN.write_text(f'#!/bin/sh\n{shlex.quote(str(BROWSER))} {shlex.quote(url)}\n', encoding="utf-8")
+            CMD_TO_RUN.chmod(0o755)
+        except OSError as err:
+            log("could not hand the screen to the browser:", err)
+            return False
+        screen.closed.set()                 # stop drawing before the browser takes the display
+        threading.Thread(target=self._leave_for_browser, daemon=True).start()
+        return True
+
+    @staticmethod
+    def _leave_for_browser() -> None:
+        time.sleep(0.7)                     # let the screen close and its last frame land
+        subprocess.run(["killall", "-9", "MainUI"], check=False)   # it ignores a polite TERM
 
     def arm_dictation(self) -> None:
         screen.dictation = True
