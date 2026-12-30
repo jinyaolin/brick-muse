@@ -315,6 +315,9 @@ function when(seconds) {
 /* -- start ----------------------------------------------------------------- */
 
 async function start() {
+  // What the browser actually gave the page, into brickd's log: the room's box is cut to
+  // fit this, and guessing at it from the screen's size has been wrong before.
+  post("size", {width: innerWidth, height: innerHeight, ratio: devicePixelRatio}).catch(() => {});
   await loadWords();
   state = await get("state").catch(() => ({}));   // the first screen should not start blank
   paintBar();

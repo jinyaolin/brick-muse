@@ -235,9 +235,12 @@ function file(item) {
     async render(into) {
       into.innerHTML = item.summary ? `<p class="lead">${esc(item.summary)}</p>` : "";
       const rows = [];
+      // Straight there. The old way asked brickd to hand the screen to the browser, which
+      // is what the office on /dev/fb0 has to do -- here the browser is already the screen,
+      // so that did nothing at all. B comes back from a page that is not ours.
       if (item.url) rows.push(row({
         tint: "#4a5c84", name: T("用瀏覽器開"), under: item.url,
-        go: () => brick.post("browse", {url: item.url}),
+        go: () => { location.href = item.url; },
       }));
       rows.push(row({tint: "#9a9ead", name: T("返回"), go: () => brick.back()}));
       this.box = list(into, rows);

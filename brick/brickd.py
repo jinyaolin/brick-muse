@@ -4526,6 +4526,14 @@ def ui_api(method: str, name: str, body: dict) -> dict:
             raise ValueError("url is required")
         return {"ok": hooks.browse(url)}
 
+    if name == "size":
+        # What the page was actually given. Said once, when it starts.
+        if get:
+            raise LookupError(name)
+        log(f"page: {int(body.get('width') or 0)}x{int(body.get('height') or 0)} CSS pixels, "
+            f"ratio {body.get('ratio')}")
+        return {"ok": True}
+
     if name == "keys":
         # A bench, not a feature: the page reports every key it is handed, so the buttons a
         # browser actually delivers can be read off the Brick over ssh rather than guessed.

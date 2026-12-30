@@ -82,7 +82,7 @@ function office() {
         `<p class="keys" id="keys">${brick.esc(T("方向鍵 移動"))} · <b>A</b> ${brick.esc(T("互動"))} · ` +
         `<b>X</b> ${brick.esc(T("按住說話"))} · <b>B</b> ${brick.esc(T("知道了"))} · ` +
         `<b>SELECT</b> ${brick.esc(T("訊息"))} · <b>START</b> ${brick.esc(T("選單"))}</p>` +
-        `<p class="keys hint" id="keys-hint"><b>R</b> ${brick.esc(T("按鍵"))}</p></div>`;
+        `<p class="keys hint" id="keys-hint"><b>R</b> ${brick.esc(T("顯示按鍵"))}</p></div>`;
       this.box = null;
       showKeys(false);
       setLine(near);            /* back from a menu: the prompt goes up again at once */

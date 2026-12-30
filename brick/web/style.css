@@ -172,8 +172,10 @@ body.bare #view { padding: 0; overflow: hidden; display: flex; flex-direction: c
 
 .say {
   flex: 1; min-height: 0;
-  margin: 10px;
-  padding: 18px 22px;
+  margin: 8px;
+  /* Room at the bottom for the one line that says R shows the buttons, which sits over
+     it rather than in it: the words are what the box is for. */
+  padding: 14px 20px 28px;
   border: 4px solid var(--ink);
   border-radius: 14px;
   background: var(--paper);
@@ -181,7 +183,8 @@ body.bare #view { padding: 0; overflow: hidden; display: flex; flex-direction: c
 }
 /* A fixed height, which is what lets the page be cut to fit it: overflowing is measured,
    never shown. */
-.say .line { flex: 1; min-height: 0; overflow: hidden; font-size: 25px; white-space: pre-wrap; }
+.say .line { flex: 1; min-height: 0; overflow: hidden; font-size: 24px; line-height: 1.45;
+             white-space: pre-wrap; }
 .say .keys { font-size: 17px; color: var(--quiet); }
 .say .keys b { color: var(--ink); }
 
@@ -216,8 +219,10 @@ body.bare #view { padding: 0; overflow: hidden; display: flex; flex-direction: c
 
 /* The buttons: small print, and only while R is held. The one line that says so takes
    their place, so the box does not change height as they come and go. */
-.say .keys { font-size: 14px; color: var(--quiet); display: none; }
+.say .keys { font-size: 14px; color: var(--quiet); display: none; margin: 0; }
 .say .keys.on { display: block; }
+/* The R line is out of the flow, so it costs the words nothing. */
+.say .keys.hint { position: absolute; left: 20px; bottom: 6px; font-size: 13px; }
 
 /* More to read: the little triangle in the corner of the box, drawn and not typed --
    the device's font has no such character, and the browser's has no coloured one. */
