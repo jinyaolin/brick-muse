@@ -4268,6 +4268,16 @@ def ui_state() -> dict:
 
 
 _sprites: dict[str, bytes] = {}
+_sprite_boxes: dict[str, list] = {}
+
+
+def sprite_box(name: str) -> list:
+    """What a piece of the art actually covers, in pixels of its own image: left, top,
+    right, bottom. The room walks around the drawing itself this way, rather than around
+    whole tiles -- a plant does not fill its tile, and a desk is not as tall as one."""
+    if name not in _sprite_boxes:
+        ui_sprite(name)
+    return _sprite_boxes[name]
 
 
 def ui_sprite(name: str) -> bytes:
@@ -4311,6 +4321,7 @@ def ui_sprite(name: str) -> bytes:
     out = io.BytesIO()
     image.save(out, "PNG")
     _sprites[name] = out.getvalue()
+    _sprite_boxes[name] = list(image.getbbox() or (0, 0, image.width, image.height))
     return _sprites[name]
 
 
@@ -4347,7 +4358,13 @@ def ui_api(method: str, name: str, body: dict) -> dict:
         # The room itself: where everything stands, and what each thing offers. The same
         # definition the office has always used, Muse's own menu items merged in.
         room = office_view.load_office(BM / "office.json", STATE / "office_menus.json")
+        # What each thing covers, so the page can walk around the drawing and not the tile.
+        for station in room["stations"]:
+            station["box"] = sprite_box(f"f-{station['kind']}-{len(station['tiles'])}")
+        for thing in room.get("decor") or []:
+            thing["box"] = sprite_box(f"f-{thing['kind']}-1")
         return {**room,
+                "niki_box": sprite_box("niki-down-0-0"),
                 "cols": office_view.COLS, "rows": office_view.ROWS, "tile": office_view.TILE,
                 "floor": [office_view.FLOOR_A, office_view.FLOOR_B],
                 "wall": office_view.WALL, "wall_trim": office_view.WALL_TRIM,

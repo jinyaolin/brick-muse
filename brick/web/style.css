@@ -211,3 +211,8 @@ body.bare #view { padding: 0; overflow: hidden; display: flex; flex-direction: c
   overflow: hidden;
 }
 .dial .bar span { display: block; height: 100%; background: var(--ink); transition: width .1s; }
+
+/* The buttons: small print, and only while R is held. The one line that says so takes
+   their place, so the box does not change height as they come and go. */
+.say .keys { font-size: 14px; color: var(--quiet); display: none; }
+.say .keys.on { display: block; }

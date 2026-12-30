@@ -11,7 +11,7 @@ const T = brick.T;
 
 const SPEED = 5.2;          /* tiles a second */
 const STEP_S = 0.18;        /* how often the walking frame turns over */
-const REACH = 1.15;         /* how close a thing has to be to offer itself */
+const REACH = 0.35;        /* how close her drawing has to come for a thing to offer itself */
 
 let plan = null;            /* the room, as /app/api/office gives it */
 const art = new Map();      /* sprite name -> Image */
@@ -28,13 +28,36 @@ function sprite(name) {
 
 const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
 
-/* Every tile a thing stands on, so nobody walks through the furniture. */
-function blocked(plan) {
-  const taken = new Set();
-  for (const s of plan.stations) for (const [x, y] of s.tiles) taken.add(x + "," + y);
-  for (const d of plan.decor || []) taken.add(d.tile[0] + "," + d.tile[1]);
-  for (let x = 0; x < plan.cols; x++) taken.add(x + ",0");     /* the wall */
-  return taken;
+/* What is solid, as rectangles in tiles. Not whole tiles: brickd measures what each piece
+ * of the art actually covers (`box`, in pixels of its own image), so she walks around the
+ * drawing. A tile grid would stop her a plant's worth of empty space short on one side and
+ * let her stand inside the desk on the other. */
+function solids(plan) {
+  const t = plan.tile, out = [];
+  const add = (tx, ty, box) => out.push({
+    x0: tx + box[0] / t, y0: ty + box[1] / t,
+    x1: tx + box[2] / t, y1: ty + box[3] / t,
+  });
+  const whole = [0, 0, t, t];
+  for (const s of plan.stations) add(s.tiles[0][0], s.tiles[0][1], s.box || whole);
+  for (const d of plan.decor || []) add(d.tile[0], d.tile[1], d.box || whole);
+  out.push({x0: -1, y0: -1, x1: plan.cols + 1, y1: 1});         /* the wall along the top */
+  return out;
+}
+
+const overlaps = (a, b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+/* How far apart two rectangles are, 0 when they touch. */
+function gap(a, b) {
+  const dx = Math.max(b.x0 - a.x1, a.x0 - b.x1, 0);
+  const dy = Math.max(b.y0 - a.y1, a.y0 - b.y1, 0);
+  return Math.hypot(dx, dy);
+}
+
+/* Where she is, as the rectangle her drawing covers. */
+function bodyAt(x, y, plan) {
+  const t = plan.tile, box = plan.niki_box || [0, 0, t, t];
+  return {x0: x + box[0] / t, y0: y + box[1] / t, x1: x + box[2] / t, y1: y + box[3] / t};
 }
 
 /* -- the screen ------------------------------------------------------------ */
@@ -52,17 +75,22 @@ function office() {
       niki = niki || {x: plan.start[0], y: plan.start[1], facing: "down", frame: 0, stepAt: 0};
       into.innerHTML =
         `<div class="room"><canvas id="room" width="${plan.cols * plan.tile}" height="${plan.rows * plan.tile}"></canvas></div>` +
+        /* The buttons are out of the way until they are asked for: hold R and they are
+         * there. One line of small print under what NIKI is saying, rather than a wall of
+         * it wrapping onto a second line every time. */
         `<div class="say"><p class="line" id="line"></p>` +
-        `<p class="keys">${brick.esc(T("方向鍵 移動"))} · <b>A</b> ${brick.esc(T("互動"))} · ` +
-        `<b>X</b> ${brick.esc(T("按住說話"))} · ` +
-        `<b>B</b> ${brick.esc(T("知道了"))} · <b>SELECT</b> ${brick.esc(T("訊息"))} · <b>START</b> ${brick.esc(T("選單"))}</p></div>`;
+        `<p class="keys" id="keys">${brick.esc(T("方向鍵 移動"))} · <b>A</b> ${brick.esc(T("互動"))} · ` +
+        `<b>X</b> ${brick.esc(T("按住說話"))} · <b>B</b> ${brick.esc(T("知道了"))} · ` +
+        `<b>SELECT</b> ${brick.esc(T("訊息"))} · <b>START</b> ${brick.esc(T("選單"))}</p>` +
+        `<p class="keys hint" id="keys-hint"><b>R</b> ${brick.esc(T("按鍵"))}</p></div>`;
       this.box = null;
+      showKeys(false);
       setLine(near);            /* back from a menu: the prompt goes up again at once */
       const canvas = document.getElementById("room");
       const paint = canvas.getContext("2d");
       paint.imageSmoothingEnabled = false;        /* pixel art stays pixel art */
 
-      const solid = blocked(plan);
+      const solid = solids(plan);
       let last = performance.now();
 
       const frame = now => {
@@ -108,6 +136,7 @@ function office() {
       if (DIRS[name]) { held = name; holdFor(name, () => { if (held === name) held = null; }); return true; }
       if (name === "a") { if (near) openStation(near); return true; }
       if (TALK_KEYS[name]) { held = null; startTalk("", null, name); return true; }
+      if (name === "r") { showKeys(true); return true; }
       if (name === "select") { brick.go(screens.messages()); return true; }
       if (name === "start") { brick.go(screens.index()); return true; }
       /* The room is the bottom of the stack, so B has nowhere to go back to: it puts
@@ -118,6 +147,7 @@ function office() {
 
     keyUp(name) {
       if (held === name) held = null;
+      if (name === "r") showKeys(false);
       /* Push to talk: let the button go and it is sent. A tap was a slip of the thumb. */
       if (voice && voice.push === name) endTalk(performance.now() - voice.at >= TAP_MS);
     },
@@ -125,6 +155,13 @@ function office() {
 }
 
 const DIRS = {up: 1, down: 1, left: 1, right: 1};
+
+function showKeys(on) {
+  const keys = document.getElementById("keys"), hint = document.getElementById("keys-hint");
+  if (!keys) return;
+  keys.classList.toggle("on", !!on);
+  hint.classList.toggle("on", !on);
+}
 
 /* -- speaking -------------------------------------------------------------- */
 /* An answer is spoken, not typed: the Brick's on-screen keyboard draws its letters from
@@ -251,23 +288,33 @@ function walk(dt, held, niki, solid, plan) {
   const by = {up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0]}[held];
   niki.facing = held;
   const step = SPEED * dt;
-  const to = {x: niki.x + by[0] * step, y: niki.y + by[1] * step};
-  if (!solid.has(Math.round(to.x) + "," + Math.round(to.y))
-      && to.x >= 0 && to.x <= plan.cols - 1 && to.y >= 1 && to.y <= plan.rows - 1) {
-    niki.x = to.x;
-    niki.y = to.y;
-  }
+  /* One axis at a time, so a side that is blocked stops only that side: she slides along
+   * a desk instead of sticking to its corner. */
+  slide(niki, by[0] * step, 0, solid, plan);
+  slide(niki, 0, by[1] * step, solid, plan);
   const now = performance.now() / 1000;
   if (now - niki.stepAt > STEP_S) { niki.frame ^= 1; niki.stepAt = now; }
 }
 
+function slide(niki, dx, dy, solid, plan) {
+  if (!dx && !dy) return;
+  const x = niki.x + dx, y = niki.y + dy;
+  const body = bodyAt(x, y, plan);
+  if (body.x0 < 0 || body.y0 < 0 || body.x1 > plan.cols || body.y1 > plan.rows) return;
+  for (const thing of solid) if (overlaps(body, thing)) return;
+  niki.x = x;
+  niki.y = y;
+}
+
+/* What she could reach out and touch: the thing her own drawing is nearly against. */
 function nearest(niki, plan) {
+  const body = bodyAt(niki.x, niki.y, plan), t = plan.tile, whole = [0, 0, t, t];
   let best = null, bestAway = REACH;
   for (const s of plan.stations) {
-    for (const [x, y] of s.tiles) {
-      const away = Math.hypot(x - niki.x, y - niki.y);
-      if (away < bestAway) { bestAway = away; best = s; }
-    }
+    const box = s.box || whole, [tx, ty] = s.tiles[0];
+    const away = gap(body, {x0: tx + box[0] / t, y0: ty + box[1] / t,
+                            x1: tx + box[2] / t, y1: ty + box[3] / t});
+    if (away < bestAway) { bestAway = away; best = s; }
   }
   return best;
 }
