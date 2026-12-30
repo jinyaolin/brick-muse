@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import base64
 import fcntl
+import io
 import json
 import os
 import re
@@ -4171,6 +4172,41 @@ def ui_state() -> dict:
             "workers": hooks.workers()}
 
 
+_sprites: dict[str, bytes] = {}
+
+
+def ui_sprite(name: str) -> bytes:
+    """One piece of the room's art, as a PNG.
+
+    The art is the room's own: office.py draws the furniture and Niki on a 16x16 grid of art
+    pixels per tile, and has for as long as there has been a room. Rather than draw it a
+    second time in the page, the page asks for it and puts it on a canvas. So the room in the
+    browser is the same room, pixel for pixel, and there is one drawing of it to keep.
+    """
+    if name in _sprites:
+        return _sprites[name]
+    parts = name.split("-")
+    tile = office_view.TILE
+    if parts[0] == "niki" and len(parts) == 4:
+        facing, frame, talking = parts[1], parts[2], parts[3] == "1"
+        if facing not in ("up", "down", "left", "right") or frame not in ("0", "1"):
+            raise LookupError(name)
+        image = Image.new("RGBA", (tile, tile), (0, 0, 0, 0))
+        office_view.draw_niki(ImageDraw.Draw(image), 0, 0, facing, int(frame), talking)
+    elif parts[0] == "f" and len(parts) == 3 and parts[2].isdigit():
+        drawer, wide = office_view.FURNITURE.get(parts[1]), int(parts[2])
+        if drawer is None or not 1 <= wide <= 4:
+            raise LookupError(name)
+        image = Image.new("RGBA", (tile * wide, tile), (0, 0, 0, 0))
+        drawer(ImageDraw.Draw(image), 0, 0, wide)
+    else:
+        raise LookupError(name)
+    out = io.BytesIO()
+    image.save(out, "PNG")
+    _sprites[name] = out.getvalue()
+    return _sprites[name]
+
+
 def ui_api(method: str, name: str, body: dict) -> dict:
     """The data behind the page (/app/api/…). GET reads, POST acts.
 
@@ -4199,6 +4235,16 @@ def ui_api(method: str, name: str, body: dict) -> dict:
         # page puts the owner's own Muse into them the way i18n.named() does.
         return {"language": code, "source": i18n.SOURCE, "words": words,
                 "muse": i18n.muse_name, "stand_in": i18n.STAND_IN}
+
+    if name == "office":
+        # The room itself: where everything stands, and what each thing offers. The same
+        # definition the office has always used, Muse's own menu items merged in.
+        room = office_view.load_office(BM / "office.json", STATE / "office_menus.json")
+        return {**room,
+                "cols": office_view.COLS, "rows": office_view.ROWS, "tile": office_view.TILE,
+                "floor": [office_view.FLOOR_A, office_view.FLOOR_B],
+                "wall": office_view.WALL, "wall_trim": office_view.WALL_TRIM,
+                "workers": hooks.workers()}
 
     if name == "cabinet":
         if get:
@@ -4558,6 +4604,28 @@ class Handler(BaseHTTPRequestHandler):
         except OSError:
             pass
 
+    def _ui_png(self, name: str) -> None:
+        """A piece of the room's art (ui_sprite). Drawn once and kept, so the page may ask
+        for it as plainly as for a file."""
+        try:
+            data = ui_sprite(name[:-4] if name.endswith(".png") else name)
+        except LookupError:
+            self.send_error(404, "no such sprite")
+            return
+        except Exception as err:
+            log("could not draw", name, repr(err))
+            self.send_error(500, "could not draw it")
+            return
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "max-age=86400")   # it never changes
+            self.end_headers()
+            self.wfile.write(data)
+        except OSError:
+            pass
+
     def _ui_events(self) -> None:
         """The page's event stream. Rather than have every producer learn to publish, this
         watches `ui_state()` and sends it whenever it differs — the same trick the office
@@ -4591,6 +4659,9 @@ class Handler(BaseHTTPRequestHandler):
             rest = path[len("/app"):].lstrip("/")
             if rest == "api/events" and self.command == "GET":
                 self._ui_events()
+                return
+            if rest.startswith("sprite/") and self.command == "GET":
+                self._ui_png(rest[len("sprite/"):])
                 return
             if not rest.startswith("api/"):
                 self._ui_file(rest)

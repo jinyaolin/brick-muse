@@ -191,7 +191,11 @@ async function replace(screen) {
 }
 
 async function show(screen, returning) {
+  if (current && current.leave) current.leave();   // a screen that runs (the room) stops here
   current = screen;
+  // The room draws its own clock and its own line along the bottom, so the page's bar and
+  // hints step aside for it.
+  document.body.classList.toggle("bare", !!screen.bare);
   el("where").textContent = screen.where || "Brick";
   el("view").innerHTML = '<p class="loading">…</p>';
   el("hint").innerHTML = "";
@@ -284,7 +288,7 @@ async function start() {
   paintBar();
   listen();
   setInterval(paintBar, 20000);
-  await go(screens.home());
+  await go(room.office());
 }
 
 return {get, post, T, onState, state: () => state, go, back, replace, show,

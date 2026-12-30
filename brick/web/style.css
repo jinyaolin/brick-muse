@@ -159,3 +159,26 @@ body { display: flex; flex-direction: column; }
 
 /* A page that has not answered yet should not flash its empty self. */
 .loading { color: var(--faint); padding: 30px 0; }
+
+/* -- the room -------------------------------------------------------------- */
+/* The office you walk around in. It draws its own clock and its own line along the bottom,
+ * so the page's bar and hints are out of its way. */
+
+body.bare #bar, body.bare #hint { display: none; }
+body.bare #view { padding: 0; overflow: hidden; display: flex; flex-direction: column; }
+
+.room { flex: none; line-height: 0; }
+.room canvas { width: 100%; height: auto; display: block; image-rendering: pixelated; }
+
+.say {
+  flex: 1; min-height: 0;
+  margin: 10px;
+  padding: 18px 22px;
+  border: 4px solid var(--ink);
+  border-radius: 14px;
+  background: var(--paper);
+  display: flex; flex-direction: column;
+}
+.say .line { flex: 1; font-size: 25px; white-space: pre-wrap; }
+.say .keys { font-size: 17px; color: var(--quiet); }
+.say .keys b { color: var(--ink); }

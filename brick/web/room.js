@@ -1,0 +1,241 @@
+/* The office, as a room you walk around in.
+ *
+ * The same room the Brick has always drawn: the layout comes from /app/api/office (the one
+ * definition, with Muse's own menu items already merged in) and every piece of art from
+ * /app/sprite/… , which is office.py's own drawing rendered to a PNG. So this is not a
+ * second office — it is the office, on a canvas, with the walking and the menus here.
+ */
+const room = (() => {
+
+const T = brick.T;
+
+const SPEED = 5.2;          /* tiles a second */
+const STEP_S = 0.18;        /* how often the walking frame turns over */
+const REACH = 1.15;         /* how close a thing has to be to offer itself */
+
+let plan = null;            /* the room, as /app/api/office gives it */
+const art = new Map();      /* sprite name -> Image */
+
+function sprite(name) {
+  let image = art.get(name);
+  if (!image) {
+    image = new Image();
+    image.src = "/app/sprite/" + name + ".png";
+    art.set(name, image);
+  }
+  return image;
+}
+
+const rgb = c => `rgb(${c[0]},${c[1]},${c[2]})`;
+
+/* Every tile a thing stands on, so nobody walks through the furniture. */
+function blocked(plan) {
+  const taken = new Set();
+  for (const s of plan.stations) for (const [x, y] of s.tiles) taken.add(x + "," + y);
+  for (const d of plan.decor || []) taken.add(d.tile[0] + "," + d.tile[1]);
+  for (let x = 0; x < plan.cols; x++) taken.add(x + ",0");     /* the wall */
+  return taken;
+}
+
+/* -- the screen ------------------------------------------------------------ */
+
+function office() {
+  let niki = null;            /* where she stands: kept across a trip into a menu */
+  let held = null, raf = 0, near = null, stop = null;
+
+  return {
+    where: "",
+    bare: true,                       /* the room draws its own bar and its own line */
+
+    async render(into) {
+      plan = plan || await brick.get("office");
+      niki = niki || {x: plan.start[0], y: plan.start[1], facing: "down", frame: 0, stepAt: 0};
+      into.innerHTML =
+        `<div class="room"><canvas id="room" width="${plan.cols * plan.tile}" height="${plan.rows * plan.tile}"></canvas></div>` +
+        `<div class="say"><p class="line" id="line"></p>` +
+        `<p class="keys">${brick.esc(T("方向鍵 移動"))} · <b>A</b> ${brick.esc(T("互動"))} · ` +
+        `<b>SELECT</b> ${brick.esc(T("訊息"))} · <b>START</b> ${brick.esc(T("選單"))}</p></div>`;
+      this.box = null;
+      /* Coming back from a menu the room is drawn afresh: put the prompt back at once,
+       * since the loop below only writes the line when what is in reach changes. */
+      document.getElementById("line").textContent =
+        near ? T("{0}:按 A", T(near.name)) : (brick.state().busy ? T(brick.state().busy) : "");
+      const canvas = document.getElementById("room");
+      const paint = canvas.getContext("2d");
+      paint.imageSmoothingEnabled = false;        /* pixel art stays pixel art */
+
+      const solid = blocked(plan);
+      let last = performance.now();
+
+      const frame = now => {
+        const dt = Math.min((now - last) / 1000, 0.1);
+        last = now;
+        walk(dt, held, niki, solid, plan);
+        const found = nearest(niki, plan);
+        if (found !== near) {
+          near = found;
+          document.getElementById("line").textContent =
+            near ? T("{0}:按 A", T(near.name)) : (brick.state().busy ? T(brick.state().busy) : "");
+        }
+        draw(paint, plan, niki, near);
+        raf = requestAnimationFrame(frame);
+      };
+      raf = requestAnimationFrame(frame);
+
+      this.leave = () => { cancelAnimationFrame(raf); stop && stop(); };
+      stop = brick.onState(() => {
+        if (!near) document.getElementById("line").textContent =
+          brick.state().busy ? T(brick.state().busy) : "";
+      });
+    },
+
+    key(name) {
+      const DIR = {up: "up", down: "down", left: "left", right: "right"};
+      if (DIR[name]) { held = name; holdFor(name, () => { if (held === name) held = null; }); return true; }
+      if (name === "a") { if (near) openStation(near); return true; }
+      if (name === "select") { brick.go(screens.messages()); return true; }
+      if (name === "start") { brick.go(screens.index()); return true; }
+      if (name === "b") return true;      /* the room is the bottom of the stack */
+      return false;
+    },
+  };
+}
+
+/* A key arrives as one press, not as "held": the browser repeats it while the button is
+ * down, so a step lasts a moment and is renewed by each repeat. */
+const holding = new Map();
+function holdFor(name, release) {
+  clearTimeout(holding.get(name));
+  holding.set(name, setTimeout(release, 160));
+}
+
+function walk(dt, held, niki, solid, plan) {
+  if (!held) { niki.frame = 0; return; }
+  const by = {up: [0, -1], down: [0, 1], left: [-1, 0], right: [1, 0]}[held];
+  niki.facing = held;
+  const step = SPEED * dt;
+  const to = {x: niki.x + by[0] * step, y: niki.y + by[1] * step};
+  if (!solid.has(Math.round(to.x) + "," + Math.round(to.y))
+      && to.x >= 0 && to.x <= plan.cols - 1 && to.y >= 1 && to.y <= plan.rows - 1) {
+    niki.x = to.x;
+    niki.y = to.y;
+  }
+  const now = performance.now() / 1000;
+  if (now - niki.stepAt > STEP_S) { niki.frame ^= 1; niki.stepAt = now; }
+}
+
+function nearest(niki, plan) {
+  let best = null, bestAway = REACH;
+  for (const s of plan.stations) {
+    for (const [x, y] of s.tiles) {
+      const away = Math.hypot(x - niki.x, y - niki.y);
+      if (away < bestAway) { bestAway = away; best = s; }
+    }
+  }
+  return best;
+}
+
+/* -- drawing --------------------------------------------------------------- */
+
+function draw(paint, plan, niki, near) {
+  const t = plan.tile;
+  const [floorA, floorB] = plan.floor;
+
+  for (let y = 1; y < plan.rows; y++)
+    for (let x = 0; x < plan.cols; x++) {
+      paint.fillStyle = rgb((x + y) % 2 ? floorB : floorA);
+      paint.fillRect(x * t, y * t, t, t);
+    }
+
+  if (plan.rug) {
+    const [rx, ry, rw, rh] = plan.rug;
+    paint.fillStyle = "rgba(120,190,180,.45)";
+    paint.fillRect(rx * t, ry * t, rw * t, rh * t);
+    paint.strokeStyle = "rgba(80,150,140,.6)";
+    paint.lineWidth = 3;
+    paint.strokeRect(rx * t + 1.5, ry * t + 1.5, rw * t - 3, rh * t - 3);
+  }
+
+  paint.fillStyle = rgb(plan.wall);
+  paint.fillRect(0, 0, plan.cols * t, t);
+  paint.fillStyle = rgb(plan.wall_trim);
+  paint.fillRect(0, t - 6, plan.cols * t, 6);
+
+  for (const d of plan.decor || []) blit(paint, sprite("f-" + d.kind + "-1"), d.tile[0] * t, d.tile[1] * t);
+
+  const order = [...plan.stations].sort((a, b) => a.tiles[0][1] - b.tiles[0][1]);
+  for (const s of order) {
+    const [x, y] = s.tiles[0];
+    blit(paint, sprite("f-" + s.kind + "-" + s.tiles.length), x * t, y * t);
+    if (s === near) {
+      paint.strokeStyle = "rgba(250, 210, 120, .95)";
+      paint.lineWidth = 4;
+      paint.strokeRect(x * t + 2, y * t + 2, s.tiles.length * t - 4, t - 4);
+    }
+  }
+
+  blit(paint, sprite(`niki-${niki.facing}-${niki.frame}-0`),
+       Math.round(niki.x * t), Math.round(niki.y * t));
+}
+
+function blit(paint, image, x, y) {
+  if (image.complete && image.naturalWidth) paint.drawImage(image, x, y);
+}
+
+/* -- what a thing offers --------------------------------------------------- */
+
+function openStation(station) {
+  brick.go({
+    where: T(station.name),
+    hints: [["A", T("選擇")], ["B", T("返回")]],
+    async render(into) {
+      into.innerHTML = "";
+      const rows = (station.menu || []).map(item => brick.row({
+        tint: "#4a5c84", name: T(item.label),
+        go: () => chooseMenu(station, item),
+      }));
+      rows.push(brick.row({tint: "#9a9ead", name: T("返回"), go: () => brick.back()}));
+      this.box = brick.list(into, rows);
+    },
+  });
+}
+
+/* The actions the room's menus name. One that has a screen of its own opens it; one that
+ * is only a sentence returns that sentence, and the menu closes so NIKI says it in the
+ * room, the way she always has. Anything not here says so rather than doing nothing. */
+const ACTIONS = {
+  cabinet: () => brick.go(screens.cabinet()),
+  board: () => brick.go(screens.simple("board", T("看板"))),
+  calendar_view: () => brick.go(screens.simple("calendar", T("行事曆"))),
+  config: () => brick.go(screens.settings()),
+  computer: () => brick.go(screens.tasks()),
+  new_task: () => brick.go(screens.tasks()),
+  progress: () => brick.state().progress || T("現在沒有在跑的工作。"),
+  mail_tidy: async () => {
+    await brick.post("say", {action: "tidy_mail"});
+    return T("好,我去整理。");
+  },
+  mail_report: async () => (await brick.get("mail")).report || T("還沒有整理過。"),
+};
+
+async function chooseMenu(station, item) {
+  if (item.prompt) {
+    await brick.post("say", {action: "ask", prompt: item.prompt, label: T(item.label)});
+    await sayInRoom(T("好,我想一下。"));
+    return;
+  }
+  const act = ACTIONS[item.action];
+  const line = act ? await act() : T("這個還沒有搬到新畫面。");
+  if (line) await sayInRoom(line);
+}
+
+/* Close the menu and put the words in the room's dialogue box. The room keeps its own
+ * `near`, so its loop will not overwrite the line until NIKI walks somewhere else. */
+async function sayInRoom(text) {
+  await brick.back();
+  const line = document.getElementById("line");
+  if (line) line.textContent = text;
+}
+
+return {office, openStation};
+})();

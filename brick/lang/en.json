@@ -451,5 +451,14 @@
  "充電中": "charging",
  "其他": "Other",
  "SELECT+START 離開": "SELECT+START to leave",
- "看板": "Board"
+ "看板": "Board",
+ "互動": "Interact",
+ "好,我去整理。": "All right, I'll tidy it up.",
+ "好,我想一下。": "All right, let me think.",
+ "尚未配對": "Not paired yet",
+ "方向鍵 移動": "Arrows move",
+ "現在沒有在跑的工作。": "Nothing is running right now.",
+ "這個還沒有搬到新畫面。": "This one has not moved to the new screen yet.",
+ "選單": "Menu",
+ "還沒有整理過。": "Nothing has been tidied yet."
 }

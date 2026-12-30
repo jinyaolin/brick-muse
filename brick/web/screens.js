@@ -84,7 +84,9 @@ function inline(text) {
 
 /* -- home ------------------------------------------------------------------ */
 
-function home() {
+/* The plain list of places: START reaches it from the room, for anyone who would rather
+ * not walk. */
+function index() {
   return {
     where: "Brick",
     hints: [["A", T("打開")]],
@@ -374,5 +376,5 @@ function languageList(got) {
   };
 }
 
-return {home, messages, cabinet, tasks, settings, markdown};
+return {index, messages, cabinet, tasks, settings, simple, document: document_, markdown};
 })();
