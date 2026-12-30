@@ -54,7 +54,7 @@ function office() {
         `<div class="room"><canvas id="room" width="${plan.cols * plan.tile}" height="${plan.rows * plan.tile}"></canvas></div>` +
         `<div class="say"><p class="line" id="line"></p>` +
         `<p class="keys">${brick.esc(T("方向鍵 移動"))} · <b>A</b> ${brick.esc(T("互動"))} · ` +
-        `<b>X</b> ${brick.esc(T("說話"))} · ` +
+        `<b>X</b> ${brick.esc(T("按住說話"))} · ` +
         `<b>SELECT</b> ${brick.esc(T("訊息"))} · <b>START</b> ${brick.esc(T("選單"))}</p></div>`;
       this.box = null;
       setLine(near);            /* back from a menu: the prompt goes up again at once */
@@ -76,6 +76,7 @@ function office() {
           setLine(near);
         }
         draw(paint, plan, niki, near);
+        if (voice) setLine(near);         /* the seconds climb while she listens */
         raf = requestAnimationFrame(frame);
       };
       raf = requestAnimationFrame(frame);
@@ -93,28 +94,103 @@ function office() {
     },
 
     key(name) {
+      /* While she is listening the whole room is that: A sends what was said, B drops it,
+       * and nothing else happens meanwhile. A note held open by a button ends on the
+       * release instead (keyUp below). */
+      if (voice) {
+        if (voice.push) return true;
+        if (name === "a") { endTalk(true); return true; }
+        if (name === "b") { endTalk(false); return true; }
+        return true;
+      }
       if (DIRS[name]) { held = name; holdFor(name, () => { if (held === name) held = null; }); return true; }
       if (name === "a") { if (near) openStation(near); return true; }
-      if (name === "x") { brick.go(screens.talk()); return true; }
+      if (TALK_KEYS[name]) { held = null; startTalk("", null, name); return true; }
       if (name === "select") { brick.go(screens.messages()); return true; }
       if (name === "start") { brick.go(screens.index()); return true; }
       if (name === "b") return true;      /* the room is the bottom of the stack */
       return false;
     },
 
-    keyUp(name) { if (held === name) held = null; },
+    keyUp(name) {
+      if (held === name) held = null;
+      /* Push to talk: let the button go and it is sent. A tap was a slip of the thumb. */
+      if (voice && voice.push === name) endTalk(performance.now() - voice.at >= TAP_MS);
+    },
   };
 }
 
 const DIRS = {up: 1, down: 1, left: 1, right: 1};
 
-/* One writer for the dialogue box, so nothing wipes anything else. What NIKI has just
- * said wins while she stands still; otherwise it is what is within reach, and failing
- * that whatever she is busy with. */
+/* -- speaking -------------------------------------------------------------- */
+/* An answer is spoken, not typed: the Brick's on-screen keyboard draws its letters from
+ * the browser's XKB layouts, so it writes English and not a word of Chinese.
+ *
+ * Two ways in, the two the office has always had. Hold X or Y and talk -- let go and it
+ * is sent, a tap was a slip of the thumb. Or a menu item that asks for something spoken
+ * opens the microphone and stays open: A sends, B drops it. Either way she comes forward,
+ * large, so it is plain that now is the time to speak. */
+
+const TALK_KEYS = {x: 1, y: 1};
+const TAP_MS = 300;                 /* shorter than this and nothing was said */
+
+let voice = null;                   /* {started, push, at, purpose} while the mic is open */
+
+/* What she says while she listens: the same lines the office shows, by what was asked for. */
+const LISTEN_LINES = {
+  tv: "聆聽中… 說出想看什麼(A 送出,B 取消)",
+  mail: "聆聽中… 寫給誰、要說什麼(A 送出,B 取消)",
+  music: "聆聽中… 說出想聽的歌或歌手(A 送出,B 取消)",
+  calendar: "聆聽中… 說出要登記的事和時間(A 送出,B 取消)",
+  goal: "聆聽中… 說出目標要怎麼改(A 送出,B 取消)",
+  find: "聆聽中… 說出要找的檔案(A 送出,B 取消)",
+  rework: "聆聽中… 說出要怎麼修改(A 送出,B 取消)",
+  add: "聆聽中… 說出要追加的指示(A 送出,B 取消)",
+  redo: "聆聽中… 說出哪裡要改(A 送出,B 取消)",
+  task: "聆聽中… 說出要交辦的事(A 送出,B 取消)",
+};
+
+async function startTalk(purpose, target, push) {
+  if (voice) return;
+  voice = {started: Date.now(), push: push || null, at: performance.now(), purpose: purpose || ""};
+  said = "";
+  setLine();
+  try {
+    const got = await brick.post("say", {action: "listen", purpose: purpose || "", target});
+    if (voice) voice.started = (got.started || 0) * 1000 || voice.started;
+  } catch (err) {
+    voice = null;
+    said = T("麥克風打不開。");
+    setLine();
+  }
+}
+
+async function endTalk(send) {
+  if (!voice) return;
+  voice = null;
+  await brick.post("say", {action: send ? "send" : "cancel"}).catch(() => {});
+  said = send ? T("送出了。") : "";
+  setLine();
+}
+
+function clock(ms) {
+  const s = Math.max(0, Math.round(ms / 1000));
+  return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+}
+
+/* One writer for the dialogue box, so nothing wipes anything else. The microphone comes
+ * first, then what NIKI has just said while she stands still, then what is within reach,
+ * and failing that whatever she is busy with. */
 let said = "";
 function setLine(near) {
   const line = document.getElementById("line");
   if (!line) return;
+  if (voice) {
+    const asked = LISTEN_LINES[voice.purpose];
+    line.textContent = (asked ? T(asked) : T("聆聽中… 放開 {0} 送出", (voice.push || "X").toUpperCase()))
+      + "  " + clock(Date.now() - voice.started);
+    return;
+  }
   line.textContent = said || (near ? T("{0}:按 A", T(near.name))
                                    : (brick.state().busy ? T(brick.state().busy) : ""));
 }
@@ -196,6 +272,20 @@ function draw(paint, plan, niki, near) {
 
   blit(paint, sprite(`niki-${niki.facing}-${niki.frame}-0`),
        Math.round(niki.x * t), Math.round(niki.y * t));
+
+  /* While she listens she comes forward, large, as she does in a call. */
+  if (voice) {
+    const w = plan.cols * t, h = plan.rows * t;
+    paint.fillStyle = "rgba(250, 248, 242, .82)";
+    paint.fillRect(0, 0, w, h);
+    const blink = Math.floor(Date.now() / 160) % 24 === 0;
+    const face = sprite(`face-expecting-0-${blink ? "closed" : "wide"}-0`);
+    if (face.complete && face.naturalWidth) {
+      const scale = (h * 0.98) / face.naturalHeight;
+      const fw = face.naturalWidth * scale, fh = face.naturalHeight * scale;
+      paint.drawImage(face, Math.round((w - fw) / 2), Math.round(h - fh), Math.round(fw), Math.round(fh));
+    }
+  }
 }
 
 function blit(paint, image, x, y) {
@@ -229,7 +319,8 @@ const ACTIONS = {
   calendar_view: () => brick.go(screens.simple("calendar", T("行事曆"))),
   config: () => brick.go(screens.settings()),
   computer: () => brick.go(screens.tasks()),
-  new_task: () => brick.go(screens.talk("task")),   /* say the task; it becomes a folder */
+  /* Dictated, the way the office takes a new errand: the menu closes and she listens. */
+  new_task: async () => { await brick.back(); startTalk("task"); },
   progress: () => brick.state().progress || T("現在沒有在跑的工作。"),
   mail_tidy: async () => {
     await brick.post("say", {action: "tidy_mail"});

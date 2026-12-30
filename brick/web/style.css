@@ -183,19 +183,6 @@ body.bare #view { padding: 0; overflow: hidden; display: flex; flex-direction: c
 .say .keys { font-size: 17px; color: var(--quiet); }
 .say .keys b { color: var(--ink); }
 
-/* -- speaking -------------------------------------------------------------- */
-/* An answer is spoken, not typed: the device's keyboard has letters and no way to write
-   Chinese. This screen is the microphone being open, and little else. */
-
-.talk {
-  height: 100%;
-  display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 10px; text-align: center;
-}
-.talk .big { font-size: 40px; margin: 0; }
-.talk .clock { font-size: 64px; margin: 0; font-variant-numeric: tabular-nums; }
-.talk .quiet { font-size: 20px; color: var(--quiet); margin: 0; }
-
 /* What just happened, said once and then out of the way. */
 #flash {
   position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%);

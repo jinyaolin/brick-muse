@@ -467,5 +467,7 @@
  "說完按 A 送出,按 B 取消。": "Press A to send when you are done, B to drop it.",
  "說話": "Speak",
  "送出": "Send",
- "送出了。": "Sent."
+ "送出了。": "Sent.",
+ "按住說話": "Hold to speak",
+ "聆聽中… 放開 {0} 送出": "Listening… let {0} go to send"
 }

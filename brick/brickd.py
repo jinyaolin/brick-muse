@@ -4263,6 +4263,18 @@ def ui_sprite(name: str) -> bytes:
             raise LookupError(name)
         image = Image.new("RGBA", (tile, tile), (0, 0, 0, 0))
         office_view.draw_niki(ImageDraw.Draw(image), 0, 0, facing, int(frame), talking)
+    elif parts[0] == "face" and len(parts) == 5:
+        # NIKI from the shoulders up, the same drawing that comes forward during a call and
+        # while she listens. It is drawn into the stage it was made for and then cut out.
+        call, mouth, eyes, lift = parts[1], parts[2], parts[3], parts[4]
+        if (call not in ("idle", "listening", "expecting", "connecting", "speaking")
+                or not mouth.isdigit() or eyes not in ("open", "wide", "happy", "closed")
+                or lift not in ("0", "1")):
+            raise LookupError(name)
+        unit, stage = office_view.PORTRAIT_U, Image.new("RGBA", (office_view.W, office_view.H), (0, 0, 0, 0))
+        office_view.draw_portrait(ImageDraw.Draw(stage), int(mouth), eyes, int(lift), call)
+        left, top = (office_view.W - 24 * unit) // 2, 44 - 6     # the portrait's own corner, head lifted
+        image = stage.crop((left, top, left + 24 * unit, top + 30 * unit))
     elif parts[0] == "f" and len(parts) == 3 and parts[2].isdigit():
         drawer, wide = office_view.FURNITURE.get(parts[1]), int(parts[2])
         if drawer is None or not 1 <= wide <= 4:
