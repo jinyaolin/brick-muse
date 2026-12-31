@@ -4575,8 +4575,9 @@ def ui_api(method: str, name: str, body: dict) -> dict:
 
     This is the same ground the office covers through `hooks`, offered over HTTP so the
     screen can be a page in the browser instead of Pillow on /dev/fb0. Nothing here
-    draws anything: the page does its own drawing. The hooks that exist only for the
-    old room (`desks`, `helpers`, `open_output`, `game_*`) are deliberately absent.
+    draws anything: the page does its own drawing -- `game` keeps 2048's board, it does
+    not play it. The hooks that exist only for the old room (`desks`, `helpers`,
+    `open_output`) are deliberately absent.
     """
     get = method == "GET"
     name = name.strip("/")
@@ -4851,6 +4852,28 @@ def ui_api(method: str, name: str, body: dict) -> dict:
 
     if name == "mail":
         return {"report": hooks.mail_report(), "tidying": hooks.organizing("mail")}
+
+    if name == "game":
+        # 2048, which the page plays itself: the rules and the drawing are the browser's
+        # (web/game2048.js), and the Brick only keeps the board between sittings. The same
+        # file the arcade machine has always saved to, so a game left half-played on the old
+        # screen is still there.
+        if get:
+            return hooks.game_load()
+        saved = body.get("saved")
+        if not isinstance(saved, dict):
+            raise ValueError("saved must be the game as an object")
+        board = saved.get("board")
+        if not (isinstance(board, list) and len(board) == 4
+                and all(isinstance(row, list) and len(row) == 4
+                        and all(isinstance(v, int) and 0 <= v <= 1 << 20 for v in row)
+                        for row in board)):
+            raise ValueError("board must be four rows of four whole numbers")
+        hooks.game_save({"board": [list(r) for r in board],
+                         "score": max(0, int(saved.get("score") or 0)),
+                         "best": max(0, int(saved.get("best") or 0)),
+                         "kept_going": bool(saved.get("kept_going"))})
+        return {"ok": True}
 
     raise LookupError(name)
 

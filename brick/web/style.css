@@ -243,6 +243,60 @@ body.bare #view { padding: 0; overflow: hidden; display: flex; flex-direction: c
 }
 .dial .bar span { display: block; height: 100%; background: var(--ink); transition: width .1s; }
 
+/* -- 2048, at the arcade machine ------------------------------------------- */
+/* The board is the biggest square that fits, with the title and the scores in a column
+   beside it: the page has 620x465 CSS pixels on the Brick, which is wider than it is
+   tall, so a board with the scores above it would be a small board between two empty
+   margins. The measuring is game2048.js's -- here is only what the pieces look like. */
+
+.game { height: 100%; display: flex; align-items: center; justify-content: center; gap: 18px; }
+.game .scores {
+  width: 150px; flex: none;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.game .scores .name { font-size: 38px; font-weight: 700; letter-spacing: 1px; }
+.game .scores .score {
+  display: flex; align-items: baseline; justify-content: space-between;
+  padding: 4px 12px 6px;
+  border-radius: 8px; background: #bbada0; color: #eee4da;
+}
+.game .scores .score b { font-size: 15px; font-weight: 600; }
+.game .scores .score i { font-style: normal; font-size: 24px; color: #f9f6f2;
+                         font-variant-numeric: tabular-nums; }
+
+.game .board { flex: none; position: relative; border-radius: 12px; background: #bbada0; }
+/* Both layers lie over the board; the cells never move, the tiles do. */
+.game .cells, .game .tiles { position: absolute; inset: 0; }
+.game .cells span, .game .tiles .tile {
+  position: absolute; top: 0; left: 0;
+  border-radius: 8px;
+  /* The transform is the position: putting it there is what the slide animates. */
+  will-change: transform;
+}
+.game .cells span { background: #cdc1b4; }
+.game .tiles .tile {
+  display: flex; align-items: center; justify-content: center;
+  font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1;
+}
+/* The two beats of a move: away quickly, landing softly; then the merged tiles swell and
+   the new one grows in. */
+.game .tiles .tile.slide { transition: transform .15s cubic-bezier(.25, .8, .4, 1); }
+.game .tiles .tile.pop { animation: swell .13s ease-in-out; }
+.game .tiles .tile.grow { animation: sprout .13s ease-out; }
+@keyframes swell { 50% { box-shadow: 0 0 0 5px rgba(250, 248, 242, .5); } }
+@keyframes sprout { from { opacity: 0; } }
+
+.game .over {
+  position: absolute; inset: 0; z-index: 2;
+  border-radius: 12px; background: rgba(250, 248, 242, .8);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+}
+.game .over[hidden] { display: none; }
+.game .over .title { font-size: 34px; font-weight: 700; }
+.game .over .title.won { color: var(--good); }
+.game .over .title.over { color: var(--bad); }
+.game .over .sub { font-size: 22px; }
+
 /* The buttons: small print, and only while R is held. The one line that says so takes
    their place, so the box does not change height as they come and go. */
 .say .keys { font-size: 14px; color: var(--quiet); display: none; margin: 0; }

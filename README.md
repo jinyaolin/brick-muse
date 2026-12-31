@@ -203,13 +203,14 @@ volume.
 
 ![The jukebox menu](docs/screenshots/jukebox-menu.png)
 
-**Arcade cabinet and sofa.** The arcade has **2048** in a window over the
-office: it runs on the Brick itself, so it answers at once. D-pad or stick to
-slide — the tiles glide and merge — X to start over, B to put it down; the board and your best score are
-kept for next time. The other entries are quiz games your Muse runs on the
-Brick's screen. The sofa is for small talk.
+**Arcade cabinet and sofa.** The arcade has **2048**, a screen of its own in
+the page: the rules and the drawing are the browser's, so nothing of it goes to
+your Muse and it answers at once. D-pad or stick to slide — the tiles glide and
+merge — X to start over, B to put it down; the board and your best score are
+kept for next time, by the Brick and not by the browser. The other entries are
+quiz games your Muse runs on the Brick's screen. The sofa is for small talk.
 
-![2048 in a window over the office](docs/screenshots/2048.png)
+![2048: the board, with the score beside it](docs/screenshots/2048.png)
 
 **Documents.** The Brick typesets documents itself. Your Muse sends the words
 with `brick.page` — Markdown, so headings, lists, quotes, tables and code all
@@ -323,7 +324,9 @@ Then remove the device in the Muse app.
   - `web/` — **the Muse screen itself**: a page, opened by the Muse app in the
     Brick's menu with the WPE browser, which draws through DRM/KMS on the GPU
     and so cannot share /dev/fb0. The office is here: walk Niki up to a piece of
-    furniture for its menu, hold X or Y to speak, tap Y twice for a call. No
+    furniture for its menu, hold X or Y to speak, tap Y twice for a call. 2048
+    is here too (`game2048.js`), played in the page; brickd keeps its board in
+    `state/game_2048.json`, the same file it has always been kept in. No
     build step; edit and deploy.
   - `office.py` — the room's pixel art and layout: the furniture, Niki, her
     helpers, the face that comes forward during a call, and the room and menus

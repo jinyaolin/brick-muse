@@ -730,6 +730,8 @@ const ACTIONS = {
   calendar_view: () => brick.go(screens.simple("calendar", T("行事曆"))),
   config: () => brick.go(screens.settings()),
   computer: () => brick.go(screens.tasks()),
+  /* The arcade machine's own game, played here on the Brick and not through Muse. */
+  game_2048: () => brick.go(game2048.screen()),
   /* Dictated, the way the office takes a new errand: the menu closes and she listens. */
   new_task: async () => { await brick.back(); startTalk("task"); },
   progress: () => brick.state().progress || T("現在沒有在跑的工作。"),

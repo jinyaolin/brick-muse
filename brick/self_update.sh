@@ -153,7 +153,7 @@ for needed in ("install.sh", "self_update.sh", "selftest.py", "protected_paths.t
                "boot.sh", "env.sh", "musegadget", "brickd.py", "office.py", "i18n.py", "brick_cmd.py", "muse_service.py", "muse_call.py", "tv_player.py", "tv_resolver.py",
                "ble_server.py", "sitecustomize.py", "guide.md", "SELF_UPDATE.md", "app/launch.sh", "app/config.json",
                "web/index.html", "web/brick.js", "web/room.js", "web/screens.js",
-               "web/media.js", "web/style.css"):
+               "web/media.js", "web/game2048.js", "web/style.css"):
     if not os.path.exists(needed):
         bad.append(f"{needed} is missing")
 if os.path.exists("guide.md"):

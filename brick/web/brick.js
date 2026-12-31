@@ -221,6 +221,8 @@ function here(part) {
   hereOut = setTimeout(() => post("here", hereIs).catch(() => {}), 400);
 }
 
+/* A screen whose buttons change while it is open (2048: what A does depends on the board)
+ * says so with brick.paintHints, rather than being shown again from the top. */
 function paintHint(screen) {
   const hints = screen.hints || [];
   el("hint").innerHTML = hints.map(([key, what]) => `<span><b>${esc(key)}</b> ${esc(what)}</span>`).join("")
@@ -342,5 +344,6 @@ async function start() {
 }
 
 return {get, post, T, onState, state: () => state, go, back, replace, show,
-        row, list, esc, when, flash, onLine, start, focusIn, move, here};
+        row, list, esc, when, flash, onLine, start, focusIn, move, here,
+        paintHints: hints => paintHint({hints})};
 })();
