@@ -165,6 +165,9 @@ MAX_MESSAGES = 100
 REPLY_WAIT_S = 180
 CALL_STATE = Path("/tmp/musegadget/call.json")
 CALL_MAX_S = 600
+# Hold one imported muse_call.py waiting, so a call starts in about a second
+# instead of five. CALL_PREWARM=0 gives its ~35 MB back (Call.warm_up).
+CALL_PREWARM = os.environ.get("CALL_PREWARM", "1") != "0"
 BROWSER = Path("/mnt/SDCARD/Apps/WPE/launch.sh")    # the WPE browser, if the owner installed it
 CMD_TO_RUN = Path("/tmp/cmd_to_run.sh")             # how MainUI itself hands the screen to an app
 # The Muse screen as a page, read in the browser: `web/` is served under /app/ and the data it
@@ -364,10 +367,42 @@ class Call:
     def __init__(self) -> None:
         self.lock = threading.Lock()
         self.process: subprocess.Popen | None = None
+        self.warm: subprocess.Popen | None = None
         self.started = 0.0
 
     def active(self) -> bool:
         return self.process is not None and self.process.poll() is None
+
+    def _spawn(self, waiting: bool) -> subprocess.Popen:
+        log_file = open(BM / "log/musegadget.log", "ab")
+        try:
+            return subprocess.Popen(
+                [sys.executable, str(BM / "muse_call.py"), "--overall-timeout", str(CALL_MAX_S)]
+                + (["--prewarm"] if waiting else []),
+                stdin=subprocess.PIPE if waiting else subprocess.DEVNULL,
+                stdout=subprocess.PIPE, stderr=log_file)
+        finally:
+            log_file.close()
+
+    def warm_up(self) -> None:
+        """Keep one muse_call.py waiting, so pressing Y starts the call itself
+        rather than 3 s of Python (muse_call.py says what it has paid for). It
+        costs about 35 MB and holds no microphone; a call takes the waiting
+        process over, and the next one is readied when that call ends."""
+        if not CALL_PREWARM:
+            return
+        with self.lock:
+            if self.active() or (self.warm is not None and self.warm.poll() is None):
+                return
+            try:
+                self.warm = self._spawn(True)
+            except OSError:
+                self.warm = None
+
+    def watch_warm(self) -> None:
+        while True:
+            self.warm_up()
+            time.sleep(60)
 
     def state(self) -> str:
         if not self.active():
@@ -384,14 +419,20 @@ class Call:
         with self.lock:
             if self.active():
                 return {"started": False, "reason": "a call is already running", "state": self.state()}
-            log_file = open(BM / "log/musegadget.log", "ab")
-            self.process = subprocess.Popen(
-                [sys.executable, str(BM / "muse_call.py"), "--overall-timeout", str(CALL_MAX_S)],
-                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=log_file)
-            log_file.close()
+            waiting = self.warm if self.warm is not None and self.warm.poll() is None else None
+            self.warm = None
+            if waiting is not None:
+                try:
+                    waiting.stdin.write(b"go\n")
+                    waiting.stdin.flush()
+                    waiting.stdin.close()
+                except OSError:
+                    waiting.kill()
+                    waiting = None
+            self.process = waiting if waiting is not None else self._spawn(False)
             self.started = time.time()
             threading.Thread(target=self._watch, args=(self.process, self.started), daemon=True).start()
-        log("voice call started")
+        log("voice call started" + ("" if waiting is None else " (was waiting)"))
         screen.invalidate()
         return {"started": True}
 
@@ -428,6 +469,7 @@ class Call:
             if reasons.get(reason):
                 text += f":{reasons[reason]}"
         post("system", text, notify_person=False, title="語音通話")
+        self.warm_up()                  # ready the next call while nobody is waiting
 
 
 call = Call()
@@ -5177,7 +5219,7 @@ def main() -> int:
     threading.Thread(target=stage_words.run, daemon=True).start()
     threading.Thread(target=muse_name.run, daemon=True).start()
     def leave(signum, frame) -> None:           # stopped by service.sh: take the music along
-        for process in (tv.process, tv.resolver):
+        for process in (tv.process, tv.resolver, call.warm):
             if process is not None:
                 process.kill()
         with jukebox.lock:
@@ -5189,6 +5231,7 @@ def main() -> int:
     threading.Thread(target=jukebox.resume, daemon=True).start()
     threading.Thread(target=jukebox.watch, daemon=True).start()
     threading.Thread(target=music.watch, daemon=True).start()
+    threading.Thread(target=call.watch_warm, daemon=True).start()
     server = ThreadingHTTPServer(("127.0.0.1", PORT), Handler)
     server.daemon_threads = True
     log(f"listening on 127.0.0.1:{PORT}")

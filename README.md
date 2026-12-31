@@ -337,7 +337,9 @@ Then remove the device in the Muse app.
   - `brick_cmd.py`, `commands.d/brick.*.json` — the commands Muse can call; all
     of them go to the local API.
   - `muse_call.py` — voice calls (`musegadget voice-call --live` with the audio
-    layer replaced by arecord/aplay).
+    layer replaced by arecord/aplay). One of these waits, imported and with the
+    VM list in hand, so pressing Y starts the call and not three seconds of
+    Python (`CALL_PREWARM=0` gives its 40 MB back).
   - `tv_resolver.py`, `tv_player.py` — finding and playing video and audio.
   - `guide.md`, `muse_service.py` — the device guide Muse reads.
   - `ble_server.py` — a Bluetooth pairing server that replaces the upstream

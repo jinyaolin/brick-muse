@@ -21,7 +21,14 @@ musegadget's needs PortAudio and the Brick has none:
    musegadget hands it over, so the gate has to cover that too or Muse hears
    the end of its own sentence.
 
-Usage: muse_call.py [extra `musegadget voice-call` options]
+4. The owner does not wait for Python. Opening a call used to cost about 3.3 s
+   before a packet moved: the interpreter, musegadget's imports, and the Muse
+   API asked twice for the same VM list (once here for the id, once by the CLI
+   for that VM's own token). `--prewarm` holds a process that has paid all of
+   it, waiting on standard input for brickd to say "go"; the VM list is cached
+   so the second lookup is free either way.
+
+Usage: muse_call.py [--prewarm] [extra `musegadget voice-call` options]
 The call's state is written to /tmp/musegadget/call.json for the Muse screen.
 SIGINT or SIGTERM hangs up.
 """
@@ -50,6 +57,8 @@ OUTPUT_LATENCY_S = 0.4
 STATE_FILE = "/tmp/musegadget/call.json"
 LEVEL_FILE = "/tmp/musegadget/call_level"     # two bytes: speaker and microphone loudness, 0-255
 F_SETPIPE_SZ = 1031
+VM_CACHE_S = 150.0                      # how long a fetched VM list answers for
+VM_REFRESH_S = 90.0                     # how often a waiting call fetches it again
 
 MIC = ["arecord", "-q", "-D", "hw:0,0", "-f", "S16_LE", "-r", "24000", "-c", "1", "-t", "raw"]
 SPEAKER = ["aplay", "-q", "-D", "default", "-f", "S16_LE", "-r", "24000", "-c", "1", "-t", "raw",
@@ -286,6 +295,65 @@ async def _run_with_state(self, *args, **kwargs):
 voice_call.VoiceCall.run = _run_with_state
 
 
+_vm_cache: tuple = ()                   # (fetched at, key, vms, status)
+_vm_lock = threading.Lock()
+_fetch_vms = muse_api.fetch_vms_with_status
+
+
+def _cached_fetch_vms(token, root, *args, **kwargs):
+    """musegadget's VM lookup, answered from a list fetched VM_CACHE_S ago at most.
+
+    Opening a call asks for the same list twice — leased_vm_id() below for the
+    id, then the CLI for that VM's own token — and a waiting call has asked
+    already, so without this the owner waits out two HTTPS round trips after
+    pressing Y. Only a complete answer is kept, and only for the credentials it
+    was fetched with: a token refresh or a different Muse fetches again.
+    """
+    global _vm_cache
+    key = (token, root, args, tuple(sorted(kwargs.items())))
+    with _vm_lock:
+        cached = _vm_cache
+    if cached and cached[1] == key and time.monotonic() - cached[0] < VM_CACHE_S:
+        return cached[2], cached[3]
+    vms, status = _fetch_vms(token, root, *args, **kwargs)
+    if status == 200:
+        with _vm_lock:
+            _vm_cache = (time.monotonic(), key, vms, status)
+    return vms, status
+
+
+muse_api.fetch_vms_with_status = _cached_fetch_vms
+
+
+def wait_for_go() -> bool:
+    """Hold this process — imported, VM list in hand — until brickd says to call.
+
+    It opens no audio device: arecord and aplay start with the call itself, so a
+    waiting call neither holds the microphone nor is heard. False if the pipe
+    closed instead of saying "go", which means no call is wanted any more.
+    """
+    done = threading.Event()
+
+    def keep_the_list_fresh() -> None:
+        while not done.wait(VM_REFRESH_S):
+            try:
+                leased_vm_id()
+            except Exception:
+                pass            # the call itself will say what is wrong
+
+    # What `musegadget voice-call` imports and builds only once it is running.
+    from musegadget import link_client, server_hosts, wakeword_input    # noqa: F401
+    try:
+        leased_vm_id()          # and, inside it, the shared TLS context
+    except Exception:
+        pass
+    threading.Thread(target=keep_the_list_fresh, daemon=True).start()
+    try:
+        return sys.stdin.readline().strip() == "go"
+    finally:
+        done.set()
+
+
 def leased_vm_id() -> str:
     """The Muse VM this device talks to, from the Muse API (as the service does)."""
     pairing = config.load_json(config.PAIRING_FILE)
@@ -310,6 +378,10 @@ def leased_vm_id() -> str:
 def main() -> int:
     from musegadget.cli import main as musegadget_main
 
+    waiting = "--prewarm" in sys.argv[1:]
+    options = [word for word in sys.argv[1:] if word != "--prewarm"]
+    if waiting and not wait_for_go():
+        return 0
     set_state("connecting")
     try:
         vm_id = os.environ.get("MUSE_VM_ID") or leased_vm_id()
@@ -318,7 +390,7 @@ def main() -> int:
             set_state("ended", reason="no_vm")
             return 1
         sys.argv = ["musegadget", *(["-v"] if os.environ.get("MUSE_CALL_VERBOSE") else []),
-                    "voice-call", "--vm-id", vm_id, "--live", *sys.argv[1:]]
+                    "voice-call", "--vm-id", vm_id, "--live", *options]
         code = musegadget_main()
         set_state("ended", code=code if isinstance(code, int) else 0)
         return code or 0
